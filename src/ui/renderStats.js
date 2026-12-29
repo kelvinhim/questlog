@@ -1,8 +1,11 @@
 /**
- * Renders the Character Attributes & Freshness Decay page + low-friction quick habit check-ins.
+ * Renders Character Main Attributes (STR/INT/VIT/CHA) with Freshness Decay,
+ * Dynamic Emergent Sub-Attributes (副屬性 — auto-evolving from behavior, not manually editable),
+ * and low-friction Quick Habit Check-ins.
  */
 
 import { computeStatStatus } from "../domain/state.js";
+import { computeSubstatDisplay, SUBSTAT_DEFS } from "../domain/substats.js";
 import { escapeHtml } from "../utils/date.js";
 import { icon } from "./icons.js";
 
@@ -57,7 +60,7 @@ export function getQuickHabitById(id) {
   return QUICK_HABITS.find((h) => h.id === id) || null;
 }
 
-export function renderStatsPage({ statsListEl, quickHabitsEl, state }) {
+export function renderStatsPage({ statsListEl, substatsListEl, quickHabitsEl, state }) {
   if (statsListEl) {
     statsListEl.innerHTML = Object.entries(state.stats)
       .map(([key, stat]) => {
@@ -78,7 +81,7 @@ export function renderStatsPage({ statsListEl, quickHabitsEl, state }) {
               <div class="stat-score">
                 <span style="color:${info.isDecayed ? "var(--err)" : "var(--text-primary)"};">${info.effectiveValue}</span>
                 <span style="color:var(--text-tertiary);"> / 100</span>
-                ${info.decayPenalty > 0 ? `<span style="color:var(--err); font-size:11px;"> (-${info.decayPenalty})</span>` : ""}
+                ${info.decayPenalty > 0 ? `<span style="color:var(--err); font-size:10px;"> (-${info.decayPenalty})</span>` : ""}
               </div>
             </div>
             <div class="progress-track">
@@ -88,6 +91,42 @@ export function renderStatsPage({ statsListEl, quickHabitsEl, state }) {
               <span style="color:${info.isDecayed ? "var(--err)" : "var(--text-secondary)"};">${escapeHtml(statusMsg)}</span>
               <span class="mono" style="color:var(--text-tertiary);">基準 ${info.baseValue}</span>
             </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  if (substatsListEl) {
+    const computed = SUBSTAT_DEFS.map((def) =>
+      computeSubstatDisplay(def, state.substats?.[def.id])
+    ).sort((a, b) => b.value - a.value);
+
+    substatsListEl.innerHTML = computed
+      .map((sub) => {
+        const netTrend = sub.cooling !== 0 ? sub.cooling : sub.lastDelta;
+        const trendHtml =
+          netTrend > 0
+            ? `<span class="substat-trend up">+${netTrend}</span>`
+            : netTrend < 0
+              ? `<span class="substat-trend down">${netTrend}</span>`
+              : `<span class="substat-trend flat">--</span>`;
+
+        return `
+          <div class="substat-card">
+            <div class="substat-top">
+              <div class="substat-name-row">
+                <span class="substat-code" style="color:${sub.color};">${sub.code}</span>
+                <span class="substat-label">${escapeHtml(sub.label)}</span>
+              </div>
+              <div class="substat-right">
+                ${trendHtml}
+                <span class="substat-val">${sub.value}</span>
+              </div>
+            </div>
+            <div class="mini-stat-bar" style="height:6px; margin:6px 0;">
+              <div class="mini-stat-fill" style="width:${sub.value}%; background:${sub.color};"></div>
+            </div>
+            <div class="substat-reason">${escapeHtml(sub.lastReason)}</div>
           </div>`;
       })
       .join("");

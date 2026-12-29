@@ -1,10 +1,13 @@
 /**
- * Renders Log & Audit Page (incl. AI Overview Briefings), Diagnostics Console,
- * Structured Memory Insights, and Custom Category Manager Modal.
+ * Renders Log & Audit Page (AI Briefings, Synthesized Day One Natural-Day Editor, Pending-Delete Audit),
+ * Diagnostics Console, Structured Memory Insights, Interactive Apple Shortcuts Setup Cards,
+ * and Custom Category Manager Modal.
  */
 
+import { buildLocalNaturalDaySummary } from "../services/dayOneSummary.js";
+import { getShortcutTriggerSpecs } from "../services/integrations.js";
+import { escapeHtml, formatRelativeDue, getHKDateStr } from "../utils/date.js";
 import { CATEGORY_ICON_CHOICES, icon } from "./icons.js";
-import { escapeHtml, formatRelativeDue } from "../utils/date.js";
 
 const HEALTH_LABELS = {
   firebase: "Firebase 同步",
@@ -19,7 +22,7 @@ export function renderAiBriefingsList(container, briefings = []) {
     container.innerHTML = `
       <div class="empty-state">
         ${icon("bot")}
-        <div>尚未有 Gemini AI 覆盤紀錄。你可以點擊上方「立即執行 AI 覆盤」，或等排程時段自動提醒。</div>
+        <div>尚未有 Gemini AI 覆盤紀錄。你可以點擊上方「立即 AI 戰況覆盤」，或等排程時段自動提醒。</div>
       </div>`;
     return;
   }
@@ -88,21 +91,55 @@ export function renderMemoryInsightsList(container, insights = []) {
     .join("");
 }
 
+export function renderShortcutsSetupCards(container) {
+  if (!container) return;
+  const specs = getShortcutTriggerSpecs();
+  container.innerHTML = specs
+    .map(
+      (s) => `
+      <div class="shortcut-card">
+        <div class="shortcut-title">${escapeHtml(s.title)}</div>
+        <div class="shortcut-sub">${escapeHtml(s.subtitle)}</div>
+        <div class="shortcut-url"><code>${escapeHtml(s.url)}</code></div>
+        <div class="shortcut-actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-action="copy-shortcut-url" data-url="${escapeHtml(s.url)}">
+            ${icon("copy")}<span>複製完整網址</span>
+          </button>
+          <a class="btn btn-primary btn-sm" href="shortcuts://create-shortcut">
+            ${icon("plus")}<span>打開捷徑 App</span>
+          </a>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="test-shortcut-trigger" data-trigger-id="${escapeHtml(s.id)}">
+            ${icon("bolt")}<span>試跑</span>
+          </button>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
 export function renderLogPage({
   aiBriefingsEl,
-  dayOnePreviewEl,
+  dayOneDraftEl,
+  dayOneMetaEl,
   logListEl,
   overdueAuditEl,
   state,
   overdueTasks,
+  staleTasks = [],
+  confirmDeleteId = null,
 }) {
   renderAiBriefingsList(aiBriefingsEl, state.aiBriefings || []);
 
-  if (dayOnePreviewEl) {
-    const previewLines = state.logs.slice(0, 6).map((l) => `• ${l.text}`);
-    dayOnePreviewEl.textContent = previewLines.length
-      ? previewLines.join("\n")
-      : "今日暫未有碎片戰報。完成委託或同指揮官講幾句就會自動累積。";
+  const todayStr = getHKDateStr();
+  const cachedDraft = state.dayOneDrafts?.[todayStr];
+  const localSynth = buildLocalNaturalDaySummary({ state, todayStr });
+
+  if (dayOneDraftEl && document.activeElement !== dayOneDraftEl) {
+    dayOneDraftEl.value = cachedDraft?.text || localSynth.text;
+  }
+  if (dayOneMetaEl) {
+    const modeLabel = cachedDraft?.source === "ai" ? "AI 自然日潤飾版" : "自然日自動總結版";
+    dayOneMetaEl.textContent = `${todayStr} HKT · ${modeLabel}（完成 ${localSynth.stats.completedCount} 項 · 紀錄 ${localSynth.stats.reflectionCount} 則）`;
   }
 
   if (logListEl) {
@@ -124,24 +161,33 @@ export function renderLogPage({
   }
 
   if (overdueAuditEl) {
-    if (!overdueTasks?.length) {
-      overdueAuditEl.innerHTML = `<div style="font-size:13px; color:var(--ok);">過期任務為 0，個人清單好乾淨。</div>`;
+    const combined = [
+      ...(overdueTasks || []).map((t) => ({ task: t, reason: formatRelativeDue(t._dueDate) })),
+      ...(staleTasks || []).slice(0, 6).map((t) => ({
+        task: t,
+        reason: `陳年清單（約 ${Math.round((t._ageDays || 0) / 30)} 個月）`,
+      })),
+    ];
+
+    if (!combined.length) {
+      overdueAuditEl.innerHTML = `<div style="font-size:13px; color:var(--ok);">過期同陳年待刪任務為 0，個人清單好乾淨。</div>`;
     } else {
-      overdueAuditEl.innerHTML = overdueTasks
-        .slice(0, 10)
-        .map(
-          (t) => `
-          <div class="category-rule-item">
-            <div class="category-rule-info">
-              <div class="category-rule-name">${escapeHtml(t.content)}</div>
-              <div class="category-rule-kw" style="color:var(--err);">${escapeHtml(formatRelativeDue(t._dueDate))} · +${t._rpg.xp} XP</div>
-            </div>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-secondary btn-sm" data-action="reschedule-today" data-id="${escapeHtml(t.id)}">今日</button>
-              <button type="button" class="btn btn-danger btn-sm" data-action="delete-task" data-id="${escapeHtml(t.id)}">刪</button>
-            </div>
-          </div>`
-        )
+      overdueAuditEl.innerHTML = combined
+        .slice(0, 12)
+        .map(({ task: t, reason }) => {
+          const armed = confirmDeleteId === String(t.id);
+          return `
+            <div class="category-rule-item">
+              <div class="category-rule-info">
+                <div class="category-rule-name">${escapeHtml(t.content)}</div>
+                <div class="category-rule-kw" style="color:var(--err);">${escapeHtml(reason)} · +${t._rpg.xp} XP</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-shrink:0;">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="reschedule-today" data-id="${escapeHtml(t.id)}">今日</button>
+                <button type="button" class="btn ${armed ? "btn-gold" : "btn-danger"} btn-sm" data-action="delete-task" data-id="${escapeHtml(t.id)}">${armed ? "確認刪" : "刪"}</button>
+              </div>
+            </div>`;
+        })
         .join("");
     }
   }

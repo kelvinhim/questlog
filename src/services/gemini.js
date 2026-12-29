@@ -1,8 +1,10 @@
 /**
  * Lightweight Gemini AI Service:
  * 1. Dynamic RPG Task Review (XP / Gold / Rank S-D / Quest Type / Quest Line / Dynamic Category)
- * 2. Tactical Commander Chat (with Fantastical, Todoist Add, and Memory Learning Note extraction)
- * 3. Scheduled Overview & Evolving Memory Distillation (analyses logs, tasks, decay -> updates player memory)
+ * 2. Tactical Commander Chat (Fantastical / Todoist Add / Memory Note extraction)
+ * 3. Scheduled Overview & Evolving Memory Distillation
+ * 4. Natural-Day Day One Journal Reflection Synthesizer
+ * 5. Guild Bounty Board AI Fresh / Serendipity Quest Generator
  */
 
 import { compileMemoryContext, computeStatStatus } from "../domain/state.js";
@@ -85,9 +87,6 @@ function parseJsonSafe(rawText) {
   return JSON.parse(cleanJson);
 }
 
-/**
- * Batch-reviews tasks using a lightweight Gemini model for dynamic XP/Gold/Rank/Category.
- */
 export async function reviewTasksWithAI(tasks, { config, state, existingCategories }) {
   if (!tasks.length) return {};
 
@@ -185,12 +184,120 @@ export async function reviewTasksWithAI(tasks, { config, state, existingCategori
 }
 
 /**
- * Scheduled (or Manual) Gemini AI Overview & Evolving Memory Distillation.
- * Analyses recent day-to-day inputs, active/overdue tasks, and 4 attributes to produce:
- * - Tactical overview & personalized recommendations
- * - Cleanup suggestions for stale tasks
- * - Distilled long-term memory insights so the assistant learns and knows the user better over time
+ * Generates a warm, cohesive, natural-day Day One journal summary from today's HKT activities
+ * (NOT verbatim quotes!).
  */
+export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, config }) {
+  const memoryBlock = compileMemoryContext(state);
+  const logLines = todayLogs.length
+    ? todayLogs.map((l) => `- [${l.time}] (${l.kind || "log"}${l.stat ? `/${l.stat}` : ""}) ${l.text}`).join("\n")
+    : "（今日未有完成特定委託或輸入語音紀錄）";
+
+  const prompt = [
+    "請為用戶撰寫一篇可以直接存檔入 Day One 嘅每日總結日記（香港書面語帶少許自然口語感、第一人稱「我」、真誠克制、唔好浮誇）。",
+    "嚴格規則：",
+    "1. 絕對唔好逐句照抄用戶講過嘅原句做清單，要將全日發生的事、完成過嘅任務（或冇做任務嘅休整狀態）同碎片想法融合成自然流暢嘅總結段落。",
+    "2. 控制喺 120–220 字左右，可分 2–3 小段，最後附一句簡短嘅明日溫和展望。",
+    `日期：${todayStr}（香港時間）`,
+    `角色狀態：LVL ${state.level}，剩餘行動力 ${state.stamina}/${state.maxStamina}`,
+    `\n用戶長期背景：\n${memoryBlock}`,
+    `\n今日自然日內的所有活動與碎片紀錄：\n${logLines}`,
+  ].join("\n");
+
+  const res = await callGenerateContent(
+    {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.55 },
+    },
+    config,
+    "Day One Summary"
+  );
+
+  recordDiag({
+    source: "Gemini AI · Day One",
+    ok: true,
+    statusCode: res.status,
+    ms: res.ms,
+    summary: `已整理 ${todayStr} 自然日 Day One 日記摘要 (${res.model})`,
+  });
+
+  return res.text.trim();
+}
+
+/**
+ * Generates 3 fresh / serendipity RPG Guild Bounty suggestions tailored to the user's memory
+ * and decayed stats (including 1 totally fresh wildcard idea!).
+ */
+export async function generateAiBounties({ state, collectionTasks = [], config }) {
+  const memoryBlock = compileMemoryContext(state);
+  const statLines = Object.entries(state.stats || {})
+    .map(([k, s]) => {
+      const info = computeStatStatus(s);
+      return `${k}: 有效值 ${info.effectiveValue} (${info.isDecayed ? `已衰減 ${info.overdueDays}日` : `餘 ${info.remainDays}日`})`;
+    })
+    .join("；");
+
+  const systemPrompt = [
+    "你係 QuestLog 公會委託板嘅任務發布官（用自然香港廣東話）。",
+    "今日用戶行程較鬆動，請提供 3 張全新、低阻力且有趣嘅「公會懸賞委託」：",
+    "- 第 1 張：針對用戶目前最需要補充或衰減緊嘅主屬性（貼合平日早出晚歸體力）。",
+    "- 第 2 張：根據用戶興趣、生活習慣或最近狀態推薦嘅生活小推進。",
+    "- 第 3 張：完全跳出日常框架嘅「奇遇懸賞」（可以係完全唔關平時公事嘅新鮮體驗／微探索／輕鬆好玩任務）。",
+    "回傳純 JSON Object：{\"bounties\": [ { \"title\": \"20字內具體行動\", \"description\": \"35字內吸引人嘅說明\", \"stat\": \"STR|INT|VIT|CHA\", \"rank\": \"B|C|D\", \"xp\": 20-55, \"gold\": 10-30, \"staminaCost\": 0|1|2, \"tag\": \"4字標籤如奇遇探索\" } ] }",
+  ].join("\n");
+
+  const userPrompt = [
+    `日期：${getHKDateStr()}，剩餘行動力：${state.stamina}/${state.maxStamina}`,
+    `屬性現況：${statLines}`,
+    `現有無期限清單數量：${collectionTasks.length}`,
+    `\n用戶長期記憶：\n${memoryBlock}`,
+  ].join("\n");
+
+  const res = await callGenerateContent(
+    {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.8,
+        responseMimeType: "application/json",
+      },
+    },
+    config,
+    "AI Bounties"
+  );
+
+  let parsed;
+  try {
+    parsed = parseJsonSafe(res.text);
+  } catch (err) {
+    throw new Error(`AI 委託建議解析失敗：${err.message}`);
+  }
+
+  const list = Array.isArray(parsed) ? parsed : (parsed?.bounties || []);
+  const results = list.slice(0, 3).map((b, idx) => ({
+    id: `ai-bounty-${Date.now().toString(36)}-${idx}`,
+    kind: "fresh",
+    title: String(b.title || "公會探索小委託").slice(0, 50),
+    description: String(b.description || "").slice(0, 100),
+    stat: ["STR", "INT", "VIT", "CHA"].includes(b.stat) ? b.stat : "CHA",
+    rank: ["A", "B", "C", "D"].includes(b.rank) ? b.rank : "C",
+    xp: Math.max(15, Math.min(80, Math.round(Number(b.xp) || 30))),
+    gold: Math.max(8, Math.min(40, Math.round(Number(b.gold) || 15))),
+    staminaCost: Math.max(0, Math.min(2, Math.round(Number(b.staminaCost) ?? 1))),
+    badge: `AI 懸賞 · ${String(b.tag || (idx === 2 ? "奇遇支線" : "個人推薦")).slice(0, 10)}`,
+  }));
+
+  recordDiag({
+    source: "Gemini AI · Bounties",
+    ok: true,
+    statusCode: res.status,
+    ms: res.ms,
+    summary: `已生成 ${results.length} 張全新公會委託建議 (${res.model})`,
+  });
+
+  return results;
+}
+
 export async function runScheduledOverviewAndMemoryReview({ slot, state, organized, config }) {
   const memoryBlock = compileMemoryContext(state);
   const statLines = Object.entries(state.stats || {})
@@ -220,14 +327,14 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
   const systemPrompt = [
     "你係用戶專屬嘅 8-Bit RPG 戰術參謀同記憶整理師（用自然精簡香港廣東話）。",
     "任務：根據用戶嘅長期記憶檔案、近期日常紀錄（logs）、任務狀態同四大屬性衰減，做一次深度但精簡嘅覆盤，並從 day-to-day 輸入提煉值得長期記住嘅個人規律。",
-    "回傳純 JSON Object，格式如下：",
+    "回傳純 JSON Object：",
     "{",
     "  \"headline\": \"12字內精簡標題\",",
     "  \"summary\": \"2-3 句客觀點評目前進度、體力節奏同屬性盲點\",",
-    "  \"recommendations\": [\"具體可執行建議 1（貼合早出晚歸體力）\", \"建議 2\", \"建議 3\"],",
-    "  \"cleanupSuggestions\": [\"如發現過期或低價值任務，提出清理／改期建議（最多 2 條，冇就空陣列）\"],",
-    "  \"recentFocusUpdate\": \"一句更新本週／近期焦點（如無需改動可填 null）\",",
-    "  \"newInsights\": [\"從近期輸入同行為歸納出嘅新個人習慣／偏好洞察（每條 25 字內，切勿重複已有洞察，最多 2 條）\"]",
+    "  \"recommendations\": [\"具體可執行建議 1\", \"建議 2\", \"建議 3\"],",
+    "  \"cleanupSuggestions\": [\"如發現過期或低價值任務，提出清理／改期建議（最多 2 條）\"],",
+    "  \"recentFocusUpdate\": \"一句更新近期焦點（如無需改動填 null）\",",
+    "  \"newInsights\": [\"從近期行為歸納出嘅新個人規律（每條 25 字內，切勿重複，最多 2 條）\"]",
     "}",
   ].join("\n");
 
@@ -300,9 +407,6 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
   return briefing;
 }
 
-/**
- * Tactical Commander chat (supports Typeless voice dumps -> Fantastical / Todoist / Memory Note extraction).
- */
 export async function sendCommanderMessage(inputText, { config, tasks, state }) {
   const memoryBlock = compileMemoryContext(state);
   const taskSummary = tasks

@@ -1,14 +1,15 @@
 /**
- * Renders the Tactical Quest Board:
+ * Renders the 8-Bit Tactical Quest Board:
  * - 4 Sub-tabs (今日作戰 / 限期推進 / 彈性分類 / 過期清理)
- * - Grouped RPG Quest Sections (Main Quests, Quest Arcs, Dynamic Collections, Overdue)
- * - Subtask nesting, dynamic AI XP badges, and default collapse limits
+ * - Personal RPG Tag / Category 1-tap filter strip with live counts
+ * - Pending-deletion review for both Overdue AND >180-day Stale items with 2-tap manual confirm
  */
 
 import {
   buildCollectionGroups,
   buildTodayGroups,
   buildUpcomingGroups,
+  extractFilterTags,
   filterQuests,
 } from "../domain/classifier.js";
 import { escapeHtml, formatRelativeDue } from "../utils/date.js";
@@ -40,11 +41,12 @@ function renderSubtasks(subtasks) {
   `;
 }
 
-function renderQuestCard(quest, { showOverdueActions = false } = {}) {
+function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCard = false } = {}) {
   const rpg = quest._rpg;
   const isOverdue = quest._diffDays !== null && quest._diffDays < 0;
   const isToday = quest._diffDays === 0;
   const dueText = formatRelativeDue(quest._dueDate);
+  const pendingDelete = uiState.confirmDeleteId === String(quest.id);
 
   const cardClasses = [
     "quest-card",
@@ -77,9 +79,11 @@ function renderQuestCard(quest, { showOverdueActions = false } = {}) {
         <div class="quest-meta-row">
           <div class="quest-tags-inline">
             ${
-              quest._dueDate
-                ? `<span class="meta-chip ${isOverdue ? "overdue" : isToday ? "today" : ""}">${icon("clock")}${escapeHtml(dueText)}</span>`
-                : ""
+              isStaleCard && quest._ageDays
+                ? `<span class="meta-chip overdue">${icon("clock")}存放約 ${Math.round(quest._ageDays / 30)} 個月</span>`
+                : quest._dueDate
+                  ? `<span class="meta-chip ${isOverdue ? "overdue" : isToday ? "today" : ""}">${icon("clock")}${escapeHtml(dueText)}</span>`
+                  : ""
             }
             ${
               quest._projectName && !/^inbox$/i.test(quest._projectName)
@@ -108,14 +112,14 @@ function renderQuestCard(quest, { showOverdueActions = false } = {}) {
         ${renderSubtasks(quest._subtasks)}
 
         ${
-          showOverdueActions
+          showCleanupActions
             ? `
           <div class="quest-actions-row">
             <button type="button" class="btn btn-secondary btn-sm" data-action="reschedule-today" data-id="${escapeHtml(quest.id)}">
-              ${icon("calendar")}移去今日
+              ${icon("calendar")}留返今日做
             </button>
-            <button type="button" class="btn btn-danger btn-sm" data-action="delete-task" data-id="${escapeHtml(quest.id)}">
-              ${icon("trash")}移除
+            <button type="button" class="btn ${pendingDelete ? "btn-gold" : "btn-danger"} btn-sm" data-action="delete-task" data-id="${escapeHtml(quest.id)}">
+              ${icon("trash")}${pendingDelete ? "再按確認刪除" : "確認刪除"}
             </button>
           </div>`
             : ""
@@ -159,7 +163,7 @@ function renderGroupSection(group, uiState, cardOptions = {}) {
         isOpen
           ? `
         <div class="quest-list">
-          ${visibleItems.map((q) => renderQuestCard(q, cardOptions)).join("")}
+          ${visibleItems.map((q) => renderQuestCard(q, uiState, cardOptions)).join("")}
         </div>
         ${
           hiddenCount > 0
@@ -174,8 +178,27 @@ function renderGroupSection(group, uiState, cardOptions = {}) {
   `;
 }
 
+export function renderTagFilterBar(container, allQuests, activeTag) {
+  if (!container) return;
+  const tags = extractFilterTags(allQuests);
+  if (!tags.length) {
+    container.style.display = "none";
+    container.innerHTML = "";
+    return;
+  }
+  container.style.display = "flex";
+  container.innerHTML = [
+    `<button type="button" class="filter-chip ${activeTag === "ALL" ? "active" : ""}" data-action="filter-tag" data-tag="ALL">${icon("tag")}全部分類</button>`,
+    ...tags.map(
+      (t) =>
+        `<button type="button" class="filter-chip ${activeTag === t.name ? "active" : ""}" data-action="filter-tag" data-tag="${escapeHtml(t.name)}">${escapeHtml(t.name)} <span class="mono" style="opacity:0.75;">(${t.count})</span></button>`
+    ),
+  ].join("");
+}
+
 export function renderQuestBoard({
   subtabsEl,
+  tagFilterEl,
   boardEl,
   organized,
   uiState,
@@ -184,16 +207,16 @@ export function renderQuestBoard({
   isDemo,
 }) {
   const { buckets } = organized;
+  const cleanupCount = buckets.overdue.length + buckets.stale.length;
 
-  // Render Sub-tabs
   const tabDefs = [
     { id: "today", label: "今日作戰", count: buckets.today.length, iconName: "sword" },
     { id: "upcoming", label: "限期推進", count: buckets.upcoming.length, iconName: "clock" },
     { id: "collections", label: "彈性分類", count: buckets.collections.length, iconName: "layers" },
     {
       id: "overdue",
-      label: "過期清理",
-      count: buckets.overdue.length,
+      label: "待刪清理",
+      count: cleanupCount,
       iconName: "alert",
       alert: buckets.overdue.length > 0,
     },
@@ -212,41 +235,105 @@ export function renderQuestBoard({
     )
     .join("");
 
-  // Loading / Error States
+  // Dynamic personal category / label filter strip
+  const tagPool = uiState.activeSubtab === "overdue"
+    ? [...buckets.overdue, ...buckets.stale]
+    : (buckets[uiState.activeSubtab] || organized.all);
+  renderTagFilterBar(tagFilterEl, tagPool, uiState.tagFilter);
+
   if (todoistStatus === "loading") {
     boardEl.innerHTML = `
       <div class="empty-state">
         ${icon("refresh", "spin")}
-        <div>正在從 Todoist /api/v1 同步任務、專案與標籤...</div>
+        <div>正在從 Todoist /api/v1 同步個人任務、專案與標籤...</div>
       </div>`;
     return;
   }
 
   if (todoistStatus === "err") {
     boardEl.innerHTML = `
-      <div class="panel" style="border-color:rgba(248,113,113,0.45);">
+      <div class="panel" style="box-shadow:var(--px-frame-err);">
         <div class="panel-head">
           <h3 class="panel-title" style="color:var(--err);">${icon("alert")}Todoist 同步失敗</h3>
           <button type="button" class="btn btn-secondary btn-sm" data-action="sync-todoist">重試連線</button>
         </div>
-        <div style="font-size:13px; color:#fecaca; margin-bottom:10px;">${escapeHtml(todoistError)}</div>
+        <div style="font-size:13px; color:#ffc2c2; margin-bottom:10px;">${escapeHtml(todoistError)}</div>
         <button type="button" class="btn btn-secondary btn-sm" data-action="goto-settings">前往系統診斷檢查</button>
       </div>`;
     return;
   }
 
-  const rawBucketItems = buckets[uiState.activeSubtab] || [];
-  const filtered = filterQuests(rawBucketItems, {
+  const filterCfg = {
     query: uiState.searchQuery,
     stat: uiState.statFilter,
     questType: uiState.typeFilter,
-  });
+    tag: uiState.tagFilter,
+  };
+
+  if (uiState.activeSubtab === "overdue") {
+    const overdueFiltered = filterQuests(buckets.overdue, filterCfg);
+    const staleFiltered = filterQuests(buckets.stale, filterCfg);
+
+    if (!overdueFiltered.length && !staleFiltered.length) {
+      boardEl.innerHTML = `
+        <div class="empty-state">
+          ${icon("check")}
+          <div>過期同陳年待審清單完全乾淨，冇任何積壓！</div>
+        </div>`;
+      return;
+    }
+
+    let html = `
+      <div class="collections-toolbar">
+        <span class="collections-hint">所有過期或超過半年未動嘅項目都會留喺度等你手動確認刪除（需連按兩次確認，唔會誤刪）。</span>
+      </div>`;
+
+    if (overdueFiltered.length) {
+      html += renderGroupSection(
+        {
+          id: "overdue-all",
+          title: "已過期任務（待手動確認）",
+          subtitle: "可完成、移去今日，或確認移除",
+          icon: "alert",
+          variant: "overdue",
+          defaultOpen: true,
+          collapseLimit: 8,
+          items: overdueFiltered,
+        },
+        uiState,
+        { showCleanupActions: true }
+      );
+    }
+
+    if (staleFiltered.length) {
+      html += renderGroupSection(
+        {
+          id: "stale-all",
+          title: "陳年無期限清單（超過半年未動）",
+          subtitle: "由你自行揀邊啲要保留或果斷移除",
+          icon: "trash",
+          variant: "arc",
+          defaultOpen: !overdueFiltered.length,
+          collapseLimit: 6,
+          items: staleFiltered,
+        },
+        uiState,
+        { showCleanupActions: true, isStaleCard: true }
+      );
+    }
+
+    boardEl.innerHTML = html;
+    return;
+  }
+
+  const rawBucketItems = buckets[uiState.activeSubtab] || [];
+  const filtered = filterQuests(rawBucketItems, filterCfg);
 
   let extraToolbar = "";
   if (uiState.activeSubtab === "collections") {
     extraToolbar = `
       <div class="collections-toolbar">
-        <span class="collections-hint">自動按 Todoist 專案、AI 語意同自訂規則分組（書單、動漫、超市、家居等）</span>
+        <span class="collections-hint">點擊上方標籤即可快速篩選（影劇、書單、超市、家居、寫作等）</span>
         <button type="button" class="btn btn-secondary btn-sm" data-action="open-category-modal">
           ${icon("sliders")}自訂分類
         </button>
@@ -254,21 +341,23 @@ export function renderQuestBoard({
   } else if (isDemo && uiState.activeSubtab === "today") {
     extraToolbar = `
       <div class="collections-toolbar">
-        <span class="collections-hint">目前顯示示範委託 · 去「系統」填入 Todoist Token 即可載入真實任務</span>
+        <span class="collections-hint">目前顯示示範委託 · 去「系統」填入 Todoist Token 即可載入個人真實任務</span>
       </div>`;
   }
 
   if (!filtered.length) {
-    const hasFilter = uiState.searchQuery || uiState.statFilter !== "ALL" || uiState.typeFilter !== "ALL";
+    const hasFilter =
+      uiState.searchQuery ||
+      uiState.statFilter !== "ALL" ||
+      uiState.typeFilter !== "ALL" ||
+      uiState.tagFilter !== "ALL";
     const emptyMsg = hasFilter
       ? "沒有符合目前篩選條件的任務。"
       : uiState.activeSubtab === "today"
-        ? "今日作戰任務已全部清空，可以安心進入晚間休整模式。"
-        : uiState.activeSubtab === "overdue"
-          ? "過期清單完全乾淨，冇任何積壓債務！"
-          : uiState.activeSubtab === "upcoming"
-            ? "未來暫無已排期任務。"
-            : "目前未有彈性分類項目。";
+        ? "今日作戰任務暫無待辦！可以喺下方「公會委託板」揀 1–2 張懸賞，或者安心休整。"
+        : uiState.activeSubtab === "upcoming"
+          ? "未來暫無已排期任務。"
+          : "目前未有彈性分類項目。";
 
     boardEl.innerHTML = `
       ${extraToolbar}
@@ -281,7 +370,6 @@ export function renderQuestBoard({
   }
 
   let html = extraToolbar;
-
   if (uiState.activeSubtab === "today") {
     const groups = buildTodayGroups(filtered);
     html += groups.map((g) => renderGroupSection(g, uiState)).join("");
@@ -291,18 +379,6 @@ export function renderQuestBoard({
   } else if (uiState.activeSubtab === "collections") {
     const groups = buildCollectionGroups(filtered);
     html += groups.map((g) => renderGroupSection(g, uiState)).join("");
-  } else if (uiState.activeSubtab === "overdue") {
-    const group = {
-      id: "overdue-all",
-      title: "過期任務大掃除",
-      subtitle: "直接完成、移去今日，或果斷清理無用舊債",
-      icon: "alert",
-      variant: "overdue",
-      defaultOpen: true,
-      collapseLimit: 8,
-      items: filtered,
-    };
-    html += renderGroupSection(group, uiState, { showOverdueActions: true });
   }
 
   boardEl.innerHTML = html;

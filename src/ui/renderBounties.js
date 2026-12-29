@@ -1,0 +1,99 @@
+/**
+ * Renders the 8-Bit RPG Guild Bounty Board (公會委託板建議).
+ * Shows in-app suggestions ONLY — never creates or modifies Todoist tasks until the user
+ * clicks Confirm ("接取今日做" or "接取並寫入 Todoist").
+ */
+
+import { escapeHtml } from "../utils/date.js";
+import { icon } from "./icons.js";
+
+export function renderBountyBoard({
+  container,
+  bounties = [],
+  todayCount = 0,
+  isExpanded = true,
+  isGeneratingAi = false,
+  acceptingId = null,
+}) {
+  if (!container) return;
+
+  const isLightDay = todayCount <= 3;
+  const headerSubtitle = isLightDay
+    ? `偵測到今日委託較鬆動（目前 ${todayCount} 項）· 揀 1–2 張懸賞接單？`
+    : `今日已有 ${todayCount} 項作戰任務 · 有餘力亦可隨時接取額外懸賞`;
+
+  const cardsHtml = bounties.length
+    ? bounties
+        .map((b) => {
+          const isBacklog = b.kind === "backlog";
+          const isBusy = acceptingId === b.id;
+          const btnLabel = isBusy
+            ? "同步中..."
+            : isBacklog
+              ? "接取今日做"
+              : "接取並寫入 Todoist";
+          return `
+            <article class="bounty-card ${isBacklog ? "kind-backlog" : "kind-fresh"}">
+              <div class="bounty-top">
+                <div class="quest-top-line" style="margin-bottom:0;">
+                  <span class="rank-badge rank-${b.rank}">RANK ${b.rank}</span>
+                  <span class="stat-pill stat-${b.stat}">${b.stat}</span>
+                  <span class="bounty-origin-tag ${isBacklog ? "backlog" : "fresh"}">
+                    ${icon(isBacklog ? "layers" : "sparkles")}${escapeHtml(b.badge)}
+                  </span>
+                </div>
+                <div class="quest-rewards">
+                  <span class="rew-xp">+${b.xp} XP</span>
+                  <span class="rew-gold">+${b.gold}G</span>
+                </div>
+              </div>
+
+              <div class="quest-title" style="margin-top:6px;">${escapeHtml(b.title)}</div>
+              ${b.description ? `<div class="quest-desc">${escapeHtml(b.description)}</div>` : ""}
+
+              <div class="bounty-actions">
+                <button type="button" class="btn ${isBacklog ? "btn-primary" : "btn-gold"} btn-sm" data-action="accept-bounty" data-bounty-id="${escapeHtml(b.id)}" ${isBusy ? "disabled" : ""}>
+                  ${icon(isBusy ? "refresh" : "plus", isBusy ? "spin" : "")}<span>${btnLabel}</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="dismiss-bounty" data-bounty-id="${escapeHtml(b.id)}" ${isBusy ? "disabled" : ""}>
+                  ${icon("x")}<span>換一張</span>
+                </button>
+              </div>
+            </article>`;
+        })
+        .join("")
+    : `
+      <div class="empty-state">
+        ${icon("compass")}
+        <div>今日推薦懸賞已全部睇完！可按「重抽懸賞」或「AI 靈感刷新」生成新建議。</div>
+      </div>`;
+
+  container.innerHTML = `
+    <section class="panel bounty-panel ${isLightDay ? "highlight" : ""}" aria-label="公會委託板建議">
+      <div class="panel-head" style="margin-bottom:${isExpanded ? "10px" : "0"}; border-bottom:${isExpanded ? "2px solid var(--bg-surface-3)" : "none"}; padding-bottom:${isExpanded ? "8px" : "0"};">
+        <button type="button" class="bounty-head-toggle" data-action="toggle-bounty-panel" aria-expanded="${isExpanded ? "true" : "false"}">
+          <span class="panel-title">${icon("compass")}公會委託板（未接單唔會寫入 Todoist）</span>
+          <span class="chevron">${icon("chevronDown")}</span>
+        </button>
+      </div>
+
+      ${
+        isExpanded
+          ? `
+        <div class="bounty-subrow">
+          <span class="collections-hint">${escapeHtml(headerSubtitle)}</span>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button type="button" class="btn-micro" data-action="reroll-bounties">
+              ${icon("refresh")}<span>重抽</span>
+            </button>
+            <button type="button" class="btn-micro" style="color:var(--gold-bright);" data-action="ai-bounties" ${isGeneratingAi ? "disabled" : ""}>
+              ${icon(isGeneratingAi ? "refresh" : "sparkles", isGeneratingAi ? "spin" : "")}<span>${isGeneratingAi ? "生成中" : "AI 靈感"}</span>
+            </button>
+          </div>
+        </div>
+        <div class="bounty-list">${cardsHtml}</div>`
+          : ""
+      }
+    </section>
+  `;
+}

@@ -1,11 +1,13 @@
 /**
- * QuestLog v3 · 8-Bit Pixel RPG Life OS
- * Main application controller:
- * - Strict personal Todoist filtering (protects EMTMENA & shared projects)
- * - Structured Evolving Memory Codex + Scheduled HKT Gemini AI Overview
- * - Dynamic AI XP Valuation, HK Timezone accuracy, Encrypted Cloud Vault
+ * QuestLog v4 · 8-Bit Pixel RPG Life OS
+ * - Dynamic Emergent Sub-Attributes (auto-evolving from actions)
+ * - Natural-Day Day One Journal Synthesizer (local + Gemini AI polish)
+ * - Guild Bounty Board (Backlog Awakening + Fresh/Serendipity in-app suggestions -> Todoist on confirm)
+ * - Personal RPG Tag Filtering & 2-step manual deletion confirmation for overdue/stale tasks
+ * - Interactive Apple Shortcuts setup cards + EMTMENA shared workspace hard protection
  */
 
+import { buildDefaultBounties } from "./domain/bountyBoard.js";
 import { organizeQuests } from "./domain/classifier.js";
 import { buildDemoWorkspace } from "./domain/demoData.js";
 import { buildTaskFingerprint } from "./domain/scoring.js";
@@ -17,7 +19,9 @@ import {
   persistLocalConfig,
   persistLocalState,
 } from "./domain/state.js";
+import { applySubstatReaction } from "./domain/substats.js";
 import { getDueScheduledSlot, markSlotCompleted } from "./services/aiScheduler.js";
+import { buildLocalNaturalDaySummary, getNaturalDayLogs } from "./services/dayOneSummary.js";
 import {
   buildDiagnosticReportText,
   clearDiagnostics,
@@ -39,9 +43,11 @@ import {
 import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_OPTIONS,
+  generateAiBounties,
   reviewTasksWithAI,
   runScheduledOverviewAndMemoryReview,
   sendCommanderMessage,
+  synthesizeDayOneWithAI,
   testGeminiConnection,
 } from "./services/gemini.js";
 import {
@@ -59,6 +65,7 @@ import {
 } from "./services/todoist.js";
 import { decryptSecrets, encryptSecrets } from "./services/vault.js";
 import { icon } from "./ui/icons.js";
+import { renderBountyBoard } from "./ui/renderBounties.js";
 import { renderHud } from "./ui/renderHud.js";
 import {
   renderCategoryIconSelect,
@@ -66,6 +73,7 @@ import {
   renderDiagnosticsPanel,
   renderLogPage,
   renderMemoryInsightsList,
+  renderShortcutsSetupCards,
 } from "./ui/renderLogAndSettings.js";
 import { getQuickHabitById, renderStatsPage } from "./ui/renderStats.js";
 import { renderQuestBoard } from "./ui/renderTasks.js";
@@ -78,6 +86,9 @@ let todoistStatus = "ok";
 let todoistError = "";
 let aiReviewing = false;
 let aiOverviewRunning = false;
+let aiBountiesLoading = false;
+let aiDayOneLoading = false;
+let acceptingBountyId = null;
 let pendingDueSlot = null;
 let toastTimer = null;
 
@@ -87,6 +98,9 @@ const uiState = {
   searchQuery: "",
   statFilter: "ALL",
   typeFilter: "ALL",
+  tagFilter: "ALL",
+  bountyExpanded: null, // null = auto (open when today <= 3)
+  confirmDeleteId: null,
   groupOpenState: {},
   groupExpandAll: {},
 };
@@ -102,7 +116,7 @@ function showToast(message, variant = "ok") {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.classList.remove("visible");
-  }, 3400);
+  }, 3600);
 }
 
 function showErrorBanner(title, detail) {
@@ -148,6 +162,28 @@ function findQuestById(id) {
 
 function hasGeminiConfigured() {
   return Boolean((config.gemini || "").trim() || (config.geminiProxyUrl || "").trim());
+}
+
+function hasTodoistConfigured() {
+  return Boolean((config.todoist || "").trim() || (config.todoistProxyUrl || "").trim());
+}
+
+function getCurrentBounties(organized) {
+  const bState = state.bountyState || { dismissedIds: [], aiBounties: [], rerollCount: 0 };
+  const dismissed = new Set(bState.dismissedIds || []);
+  const defaults = buildDefaultBounties({
+    state,
+    collectionTasks: organized.buckets.collections || [],
+    dismissedIds: bState.dismissedIds || [],
+    seedOffset: bState.rerollCount || 0,
+  });
+
+  const aiFresh = (bState.aiBounties || []).filter((b) => !dismissed.has(b.id));
+  if (aiFresh.length) {
+    const backlogOnly = defaults.filter((b) => b.kind === "backlog").slice(0, 2);
+    return [...backlogOnly, ...aiFresh.slice(0, 3)];
+  }
+  return defaults;
 }
 
 function appendMemoryInsight(text, source = "AI 學習") {
@@ -221,14 +257,19 @@ function renderAll() {
     state.lastStaminaResetDate = todayHK;
     persistLocalState(state);
   }
+  if (!state.bountyState || state.bountyState.date !== todayHK) {
+    state.bountyState = { date: todayHK, dismissedIds: [], aiBounties: [], rerollCount: 0 };
+  }
 
   const { user } = getFirebaseStatus();
   const organized = getOrganizedQuests();
+  const todayCount = organized.buckets.today.length;
 
   renderHud($("hudCard"), { state, user });
   renderScheduleBanner();
   renderQuestBoard({
     subtabsEl: $("questSubtabs"),
+    tagFilterEl: $("tagFilterBar"),
     boardEl: $("questBoard"),
     organized,
     uiState,
@@ -236,27 +277,60 @@ function renderAll() {
     todoistError,
     isDemo: Boolean(workspace.isDemo),
   });
+
+  // Guild Bounty Board (only shown on Today sub-tab)
+  const bountySlot = $("bountyBoardSlot");
+  if (bountySlot) {
+    if (uiState.activeSubtab === "today") {
+      const isExpanded =
+        uiState.bountyExpanded !== null ? uiState.bountyExpanded : todayCount <= 3;
+      renderBountyBoard({
+        container: bountySlot,
+        bounties: getCurrentBounties(organized),
+        todayCount,
+        isExpanded,
+        isGeneratingAi: aiBountiesLoading,
+        acceptingId: acceptingBountyId,
+      });
+    } else {
+      bountySlot.innerHTML = "";
+    }
+  }
+
   renderStatsPage({
     statsListEl: $("statsList"),
+    substatsListEl: $("substatsList"),
     quickHabitsEl: $("quickHabitsGrid"),
     state,
   });
+
   renderLogPage({
     aiBriefingsEl: $("aiBriefingsList"),
-    dayOnePreviewEl: $("dayOnePreview"),
+    dayOneDraftEl: $("dayOneDraft"),
+    dayOneMetaEl: $("dayOneMeta"),
     logListEl: $("logList"),
     overdueAuditEl: $("overdueAuditList"),
     state,
     overdueTasks: organized.buckets.overdue,
+    staleTasks: organized.buckets.stale,
+    confirmDeleteId: uiState.confirmDeleteId,
   });
 
-  // Update AI review & overview button states
+  // Update AI button loading states
   const aiBtn = $("aiReviewBtn");
   if (aiBtn) {
     aiBtn.disabled = aiReviewing;
     aiBtn.innerHTML = aiReviewing
       ? `${icon("refresh", "spin")}<span>評級中</span>`
       : `${icon("sparkles")}<span>AI 評級</span>`;
+  }
+
+  const dayOneAiBtn = $("dayOneAiBtn");
+  if (dayOneAiBtn) {
+    dayOneAiBtn.disabled = aiDayOneLoading;
+    dayOneAiBtn.innerHTML = aiDayOneLoading
+      ? `${icon("refresh", "spin")}<span>整理中...</span>`
+      : `${icon("sparkles")}<span>AI 潤飾自然日總結</span>`;
   }
 
   document.querySelectorAll('[data-action="run-ai-overview"]').forEach((btn) => {
@@ -280,7 +354,6 @@ function renderAll() {
     }
   }
 
-  // Sync Memory Codex fields when not actively typing
   const mp = state.memoryProfile || {};
   const setIfIdle = (id, val) => {
     const el = $(id);
@@ -309,21 +382,51 @@ async function saveState() {
   }
 }
 
-function grantRewards({ xp = 25, gold = 12, stat = null, staminaCost = 1, statBoost = 1, logText = "" }) {
+function grantRewards({
+  xp = 25,
+  gold = 12,
+  stat = null,
+  staminaCost = 1,
+  statBoost = 1,
+  logText = "",
+  logKind = "quest_complete",
+  logTitle = "",
+  substatEvent = null,
+}) {
+  const todayHK = getHKDateStr();
   if (logText) {
-    state.logs.unshift({ time: getHKDateTimeStr(), text: logText });
-    state.logs = state.logs.slice(0, 80);
+    state.logs.unshift({
+      time: getHKDateTimeStr(),
+      dateStr: todayHK,
+      kind: logKind,
+      title: logTitle || logText,
+      stat: stat || null,
+      xp: Math.max(0, Math.round(xp)),
+      text: logText,
+    });
+    state.logs = state.logs.slice(0, 100);
   }
 
   state.xp += Math.max(0, Math.round(xp));
   state.gold += Math.max(0, Math.round(gold));
 
   const wasEmptyStamina = state.stamina <= 0;
+  const wasLowStamina = state.stamina <= 2;
   state.stamina = Math.max(0, state.stamina - Math.max(0, staminaCost));
 
   if (stat && state.stats[stat]) {
     state.stats[stat].value = Math.min(100, state.stats[stat].value + statBoost);
     state.stats[stat].lastDone = new Date().toISOString();
+  }
+
+  // Dynamic Sub-Attributes react organically to behavior
+  let substatChanges = [];
+  if (substatEvent) {
+    substatChanges = applySubstatReaction(state.substats, {
+      ...substatEvent,
+      stat,
+      wasLowStamina,
+    });
   }
 
   let leveledUp = false;
@@ -334,7 +437,7 @@ function grantRewards({ xp = 25, gold = 12, stat = null, staminaCost = 1, statBo
   }
 
   saveState();
-  return { leveledUp, wasEmptyStamina };
+  return { leveledUp, wasEmptyStamina, substatChanges };
 }
 
 function switchTab(tabName) {
@@ -352,8 +455,7 @@ function switchTab(tabName) {
 // Todoist Sync & Personal Task Actions
 // ==========================================
 async function runTodoistSync({ notify = false, triggerAi = true } = {}) {
-  const hasCreds = Boolean((config.todoist || "").trim() || (config.todoistProxyUrl || "").trim());
-  if (!hasCreds) {
+  if (!hasTodoistConfigured()) {
     workspace = buildDemoWorkspace();
     todoistStatus = "ok";
     todoistError = "";
@@ -411,32 +513,70 @@ async function handleCompleteTask(taskId) {
 
   workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== String(taskId));
   const rpg = quest._rpg;
-  const { leveledUp, wasEmptyStamina } = grantRewards({
+  const { leveledUp, wasEmptyStamina, substatChanges } = grantRewards({
     xp: rpg.xp,
     gold: rpg.gold,
     stat: rpg.stat,
     staminaCost: rpg.staminaCost,
     statBoost: rpg.rank === "S" || rpg.rank === "A" ? 2 : 1,
     logText: `完成 [${rpg.rank}/${rpg.stat}] ${quest.content} (+${rpg.xp} XP)`,
+    logKind: "quest_complete",
+    logTitle: quest.content,
+    substatEvent: {
+      kind: "quest_complete",
+      title: quest.content,
+      description: quest.description,
+      projectName: quest._projectName,
+      rank: rpg.rank,
+      questType: rpg.questType,
+      isRecurring: Boolean(quest.due?.is_recurring),
+      fromBounty: (quest.labels || []).includes("bounty"),
+    },
   });
 
+  const subHint = substatChanges.length
+    ? ` · ${substatChanges[0].label}${substatChanges[0].delta > 0 ? `+${substatChanges[0].delta}` : substatChanges[0].delta}`
+    : "";
+
   if (leveledUp) {
-    showToast(`LEVEL UP! 晉升 LVL ${state.level}`, "gold");
+    showToast(`LEVEL UP! 晉升 LVL ${state.level}${subHint}`, "gold");
   } else if (wasEmptyStamina) {
-    showToast(`+${rpg.xp} XP · 低電量完成，記得早啲休整`, "gold");
+    showToast(`+${rpg.xp} XP · 低電量推進${subHint}`, "gold");
   } else {
-    showToast(`QUEST CLEAR! +${rpg.xp} XP · +${rpg.gold}G (${rpg.stat})`);
+    showToast(`QUEST CLEAR! +${rpg.xp} XP (${rpg.stat})${subHint}`);
   }
 }
 
 async function handleDeleteTask(taskId) {
   const quest = findQuestById(taskId);
   if (!quest) return;
+
+  // 2-step manual confirmation to prevent accidental deletion
+  if (uiState.confirmDeleteId !== String(taskId)) {
+    uiState.confirmDeleteId = String(taskId);
+    renderAll();
+    showToast("再按一次「確認刪除」先會永久移除", "gold");
+    return;
+  }
+
+  uiState.confirmDeleteId = null;
   try {
     await deleteTodoistTaskRemote(taskId, config);
     workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== String(taskId));
-    renderAll();
-    showToast("已移除個人任務");
+    const changes = applySubstatReaction(state.substats, {
+      kind: "delete_task",
+      title: quest.content,
+    });
+    state.logs.unshift({
+      time: getHKDateTimeStr(),
+      dateStr: getHKDateStr(),
+      kind: "cleanup",
+      title: quest.content,
+      text: `手動清理過時任務：${quest.content}`,
+    });
+    await saveState();
+    const subHint = changes.length ? ` · ${changes[0].label}+${changes[0].delta}` : "";
+    showToast(`已移除任務${subHint}`);
   } catch (err) {
     showErrorBanner("刪除任務失敗", err.message);
     showToast("刪除失敗", "err");
@@ -446,17 +586,149 @@ async function handleDeleteTask(taskId) {
 async function handleRescheduleToday(taskId) {
   const quest = findQuestById(taskId);
   if (!quest) return;
+  uiState.confirmDeleteId = null;
   try {
     await rescheduleTodoistTaskToToday(taskId, config);
     const todayStr = getHKDateStr();
     workspace.tasks = workspace.tasks.map((t) =>
       String(t.id) === String(taskId) ? { ...t, due: { ...(t.due || {}), date: todayStr } } : t
     );
-    renderAll();
+    applySubstatReaction(state.substats, { kind: "reschedule_today", title: quest.content });
+    await saveState();
     showToast("已改期至今日作戰");
   } catch (err) {
     showErrorBanner("改期失敗", err.message);
     showToast("改期失敗", "err");
+  }
+}
+
+// ==========================================
+// Guild Bounty Board Actions
+// ==========================================
+async function handleAcceptBounty(bountyId) {
+  const organized = getOrganizedQuests();
+  const bounties = getCurrentBounties(organized);
+  const bounty = bounties.find((b) => b.id === bountyId);
+  if (!bounty) return;
+
+  acceptingBountyId = bountyId;
+  renderAll();
+
+  try {
+    const todayHK = getHKDateStr();
+
+    if (bounty.kind === "backlog" && bounty.existingTaskId) {
+      await rescheduleTodoistTaskToToday(bounty.existingTaskId, config);
+      workspace.tasks = workspace.tasks.map((t) =>
+        String(t.id) === String(bounty.existingTaskId)
+          ? { ...t, due: { ...(t.due || {}), date: todayHK } }
+          : t
+      );
+      showToast(`已接取存貨委託去今日作戰：${bounty.title}`, "gold");
+    } else {
+      // Fresh bounty: ONLY creates a real Todoist task NOW after user confirms!
+      if (hasTodoistConfigured()) {
+        const created = await createTodoistTask(
+          {
+            content: bounty.title,
+            description: bounty.description || "",
+            due_date: todayHK,
+            labels: [bounty.stat],
+          },
+          config
+        );
+        workspace.tasks.unshift(created);
+        showToast(`已確認接取並寫入 Todoist：${bounty.title}`, "gold");
+      } else {
+        workspace.tasks.unshift({
+          id: `demo-bounty-${Date.now().toString(36)}`,
+          content: bounty.title,
+          description: bounty.description || "",
+          priority: 2,
+          labels: [bounty.stat, "bounty"],
+          due: { date: todayHK },
+        });
+        showToast(`已接取懸賞（示範模式）：${bounty.title}`, "gold");
+      }
+    }
+
+    state.bountyState.dismissedIds = [
+      ...(state.bountyState.dismissedIds || []),
+      bounty.id,
+    ];
+    await saveState();
+  } catch (err) {
+    showErrorBanner("接取公會委託失敗", err.message);
+    showToast("寫入 Todoist 失敗", "err");
+  } finally {
+    acceptingBountyId = null;
+    renderAll();
+  }
+}
+
+async function handleGenerateAiBounties() {
+  if (!hasGeminiConfigured()) {
+    showToast("請先喺「系統」填寫 Gemini API Key", "err");
+    switchTab("settings");
+    return;
+  }
+  aiBountiesLoading = true;
+  renderAll();
+  try {
+    const organized = getOrganizedQuests();
+    const generated = await generateAiBounties({
+      state,
+      collectionTasks: organized.buckets.collections || [],
+      config,
+    });
+    state.bountyState.aiBounties = generated;
+    uiState.bountyExpanded = true;
+    await saveState();
+    showToast(`公會發布咗 ${generated.length} 張全新個人化委託！`, "gold");
+  } catch (err) {
+    showErrorBanner("AI 公會委託生成失敗", err.message);
+    showToast("AI 靈感生成失敗", "err");
+  } finally {
+    aiBountiesLoading = false;
+    renderAll();
+  }
+}
+
+// ==========================================
+// Day One Natural-Day AI Summary
+// ==========================================
+async function handleAiDayOneSummary() {
+  if (!hasGeminiConfigured()) {
+    showToast("請先喺「系統」填寫 Gemini API Key 先可以用 AI 潤飾", "err");
+    return;
+  }
+  aiDayOneLoading = true;
+  renderAll();
+  try {
+    const todayStr = getHKDateStr();
+    const todayLogs = getNaturalDayLogs(state.logs || [], todayStr);
+    const summaryText = await synthesizeDayOneWithAI({
+      state,
+      todayLogs,
+      todayStr,
+      config,
+    });
+    if (!state.dayOneDrafts) state.dayOneDrafts = {};
+    state.dayOneDrafts[todayStr] = {
+      text: summaryText,
+      source: "ai",
+      updatedAt: new Date().toISOString(),
+    };
+    const draftEl = $("dayOneDraft");
+    if (draftEl) draftEl.value = summaryText;
+    await saveState();
+    showToast("已完成今日自然日 Day One 總結潤飾！", "gold");
+  } catch (err) {
+    showErrorBanner("Day One AI 總結失敗", err.message);
+    showToast("AI 潤飾失敗", "err");
+  } finally {
+    aiDayOneLoading = false;
+    renderAll();
   }
 }
 
@@ -617,7 +889,13 @@ async function handleSendCommander() {
   if (!hasGeminiConfigured()) {
     replyBox.textContent = "未設定 Gemini API Key，已先將呢句收錄到戰報日誌 (+15 XP)。";
     input.value = "";
-    grantRewards({ xp: 15, gold: 8, staminaCost: 0, logText: text });
+    grantRewards({
+      xp: 15,
+      gold: 8,
+      staminaCost: 0,
+      logText: text,
+      logKind: "note",
+    });
     return;
   }
 
@@ -656,7 +934,13 @@ async function handleSendCommander() {
     }
     actionsBox.innerHTML = actionHtml;
 
-    grantRewards({ xp: 10, gold: 5, staminaCost: 0, logText: text });
+    grantRewards({
+      xp: 10,
+      gold: 5,
+      staminaCost: 0,
+      logText: text,
+      logKind: "commander",
+    });
   } catch (err) {
     replyBox.className = "ai-reply-box err";
     replyBox.textContent = `Gemini 回應失敗：${err.message}`;
@@ -681,7 +965,6 @@ function populateSettingsForm() {
   $("cfgTodoistProxy").value = config.todoistProxyUrl || "";
   $("cfgGeminiProxy").value = config.geminiProxyUrl || "";
 
-  // AI Schedule controls
   const sched = state.aiSchedule || {};
   $("schedEnabled").checked = sched.enabled !== false;
   $("schedAutoRun").checked = Boolean(sched.autoRun);
@@ -896,6 +1179,10 @@ function bindEvents() {
 
     const action = target.dataset.action;
 
+    if (action !== "delete-task" && uiState.confirmDeleteId) {
+      uiState.confirmDeleteId = null;
+    }
+
     if (action === "auth-toggle") {
       try {
         await toggleGoogleAuth();
@@ -927,6 +1214,7 @@ function bindEvents() {
       await runAiTaskReview({ silentIfAllCached: false, force: false });
     } else if (action === "switch-subtab") {
       uiState.activeSubtab = target.dataset.subtab;
+      uiState.tagFilter = "ALL";
       renderAll();
     } else if (action === "filter-stat") {
       uiState.statFilter = target.dataset.stat;
@@ -940,10 +1228,14 @@ function bindEvents() {
         c.classList.toggle("active", c.dataset.type === uiState.typeFilter);
       });
       renderAll();
+    } else if (action === "filter-tag") {
+      uiState.tagFilter = target.dataset.tag || "ALL";
+      renderAll();
     } else if (action === "reset-filters") {
       uiState.searchQuery = "";
       uiState.statFilter = "ALL";
       uiState.typeFilter = "ALL";
+      uiState.tagFilter = "ALL";
       if ($("questSearch")) $("questSearch").value = "";
       document.querySelectorAll('[data-action="filter-stat"]').forEach((c) => {
         c.classList.toggle("active", c.dataset.stat === "ALL");
@@ -964,6 +1256,31 @@ function bindEvents() {
     } else if (action === "expand-group-all") {
       uiState.groupExpandAll[target.dataset.groupId] = true;
       renderAll();
+    } else if (action === "toggle-bounty-panel") {
+      const expanded = target.getAttribute("aria-expanded") === "true";
+      uiState.bountyExpanded = !expanded;
+      renderAll();
+    } else if (action === "accept-bounty") {
+      await handleAcceptBounty(target.dataset.bountyId);
+    } else if (action === "dismiss-bounty") {
+      const bid = target.dataset.bountyId;
+      if (bid) {
+        state.bountyState.dismissedIds = [
+          ...(state.bountyState.dismissedIds || []),
+          bid,
+        ];
+        await saveState();
+        showToast("已換走該張懸賞");
+      }
+    } else if (action === "reroll-bounties") {
+      state.bountyState.rerollCount = (state.bountyState.rerollCount || 0) + 1;
+      state.bountyState.aiBounties = [];
+      state.bountyState.dismissedIds = [];
+      uiState.bountyExpanded = true;
+      await saveState();
+      showToast("公會委託板已重新抽牌！");
+    } else if (action === "ai-bounties") {
+      await handleGenerateAiBounties();
     } else if (action === "complete-task") {
       await handleCompleteTask(target.dataset.id);
     } else if (action === "delete-task") {
@@ -976,7 +1293,13 @@ function bindEvents() {
       const txt = $("aiInput")?.value.trim();
       if (!txt) return;
       $("aiInput").value = "";
-      grantRewards({ xp: 15, gold: 8, staminaCost: 0, logText: txt });
+      grantRewards({
+        xp: 15,
+        gold: 8,
+        staminaCost: 0,
+        logText: txt,
+        logKind: "note",
+      });
       showToast("已記低戰報 +15 XP");
     } else if (action === "quick-add-todoist") {
       const content = target.dataset.content;
@@ -1020,20 +1343,100 @@ function bindEvents() {
     } else if (action === "quick-habit") {
       const habit = getQuickHabitById(target.dataset.habitId);
       if (!habit) return;
-      const { leveledUp } = grantRewards({
+      const { leveledUp, substatChanges } = grantRewards({
         xp: habit.xp,
         gold: habit.gold,
         stat: habit.stat,
         staminaCost: habit.staminaCost,
         statBoost: 2,
         logText: habit.logText,
+        logKind: "habit",
+        logTitle: habit.title,
+        substatEvent: {
+          kind: "habit",
+          title: habit.title,
+          description: habit.logText,
+          questType: "daily",
+        },
       });
+      const subHint = substatChanges.length
+        ? ` · ${substatChanges[0].label}+${substatChanges[0].delta}`
+        : "";
       showToast(
-        leveledUp ? `LEVEL UP! 晉升 LVL ${state.level}` : `${habit.title} +${habit.xp} XP (${habit.stat})`,
+        leveledUp
+          ? `LEVEL UP! 晉升 LVL ${state.level}`
+          : `${habit.title} +${habit.xp} XP (${habit.stat})${subHint}`,
         leveledUp ? "gold" : "ok"
       );
+    } else if (action === "ai-dayone-summary") {
+      await handleAiDayOneSummary();
+    } else if (action === "refresh-dayone-local") {
+      const todayStr = getHKDateStr();
+      if (state.dayOneDrafts) delete state.dayOneDrafts[todayStr];
+      const fresh = buildLocalNaturalDaySummary({ state, todayStr });
+      if ($("dayOneDraft")) $("dayOneDraft").value = fresh.text;
+      await saveState();
+      showToast("已重整今日自然日總結");
     } else if (action === "send-dayone") {
-      openDayOneEntry(state.logs);
+      const text =
+        $("dayOneDraft")?.value.trim() ||
+        buildLocalNaturalDaySummary({ state, todayStr: getHKDateStr() }).text;
+      openDayOneEntry(text);
+    } else if (action === "copy-shortcut-url") {
+      const url = target.dataset.url;
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("已複製完整捷徑網址！打開捷徑 App 貼上即可");
+      } catch {
+        showToast("未能自動複製，請長按網址手動複製", "err");
+      }
+    } else if (action === "test-shortcut-trigger") {
+      const tid = target.dataset.triggerId;
+      if (tid === "gym_done") {
+        grantRewards({
+          xp: 65,
+          gold: 32,
+          stat: "STR",
+          staminaCost: 2,
+          statBoost: 2,
+          logText: "捷徑試跑：完成 Gym 訓練",
+          logKind: "habit",
+          logTitle: "完成 Gym 訓練",
+          substatEvent: { kind: "habit", title: "完成 Gym 訓練", stat: "STR" },
+        });
+        showToast("已試跑 Gym 入數！+65 XP · STR", "gold");
+      } else if (tid === "dog_done") {
+        grantRewards({
+          xp: 45,
+          gold: 22,
+          stat: "CHA",
+          staminaCost: 1,
+          statBoost: 2,
+          logText: "捷徑試跑：探狗散步",
+          logKind: "habit",
+          logTitle: "探狗散步",
+          substatEvent: { kind: "habit", title: "探狗散步", stat: "CHA" },
+        });
+        showToast("已試跑探狗入數！+45 XP · CHA", "gold");
+      } else if (tid === "ai_briefing") {
+        await runAiOverview(
+          { id: "shortcut_briefing", runKey: getHKDateStr(), title: "Shortcut 定時 AI 戰況覆盤" },
+          { switchToLog: true }
+        );
+      } else {
+        grantRewards({
+          xp: 35,
+          gold: 18,
+          stat: "VIT",
+          staminaCost: 1,
+          logText: "捷徑試跑：洗衫整理",
+          logKind: "habit",
+          logTitle: "洗衫整理",
+          substatEvent: { kind: "habit", title: "洗衫整理", stat: "VIT" },
+        });
+        showToast("已試跑自訂入數！+35 XP · VIT", "gold");
+      }
     } else if (action === "save-settings") {
       await handleSaveSettings();
     } else if (action === "save-memory-codex") {
@@ -1116,7 +1519,6 @@ function bindEvents() {
     if (e.target === $("categoryModal")) closeCategoryModal();
   });
 
-  // Check scheduled HKT AI window whenever user returns to the PWA
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       checkScheduledAiOverview();
@@ -1148,6 +1550,7 @@ function mountStaticChromeIcons() {
     ).join("");
   }
   renderCategoryIconSelect($("newCatIcon"));
+  renderShortcutsSetupCards($("shortcutsSetupList"));
 }
 
 async function bootstrap() {
@@ -1166,7 +1569,17 @@ async function bootstrap() {
   let triggerBriefingFromDeepLink = false;
   processDeepLinkOnce({
     onReward: ({ title, xp, gold, stat, staminaCost, toast }) => {
-      grantRewards({ xp, gold, stat, staminaCost, statBoost: 2, logText: title });
+      grantRewards({
+        xp,
+        gold,
+        stat,
+        staminaCost,
+        statBoost: 2,
+        logText: title,
+        logKind: "habit",
+        logTitle: title,
+        substatEvent: { kind: "habit", title, stat },
+      });
       showToast(toast, "gold");
       recordDiag({
         source: "Deep Link",

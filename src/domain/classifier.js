@@ -1,21 +1,18 @@
 /**
- * Smart Task Classifier & Flexible Dynamic Category Organizer.
+ * Smart Task Classifier, Stale Item Auditor, Dynamic Tag Filter & Flexible Category Organizer.
  * - Uses Asia/Hong_Kong local date (never UTC drift)
  * - Nests Todoist subtasks (`parent_id`) under parent quests
- * - Dynamically categorizes non-scheduled lists (reading, anime, dramas, groceries, home supplies, custom projects)
- * - Groups active quests into RPG Main Quests, Quest Arcs, and Daily/Side Quests
+ * - Detects stale unscheduled tasks (>180 days old) for manual user deletion review
+ * - Extracts interactive personal RPG tags/categories for quick 1-tap filtering
  */
 
-import { diffDaysYYYYMMDD, getHKDateStr, parseTodoistDueDate } from "../utils/date.js";
+import { daysSinceIsoHK, diffDaysYYYYMMDD, getHKDateStr, parseTodoistDueDate } from "../utils/date.js";
 import { resolveTaskRPG } from "./scoring.js";
 
-const COLLECTION_PROJECT_HINTS = /書|閱讀|影|劇|動漫|電影|買|購物|超市|家居|補貨|靈感|待定|清單|someday|backlog|wishlist|reading|watch|shopping|grocer/i;
+const COLLECTION_PROJECT_HINTS = /書|閱讀|影|劇|動漫|電影|買|購物|超市|家居|補貨|靈感|待定|清單|寫作|films|books|shopping|writing|someday|backlog|wishlist|reading|watch|grocer/i;
+const STALE_THRESHOLD_DAYS = 180;
 
-/**
- * Matches a task against user-defined dynamic category rules or its Todoist project/section/AI category.
- */
 function resolveCollectionCategory(task, categoryRules) {
-  // 1. Prefer AI-assigned dynamic category if present
   if (task._rpg?.category) {
     const matchedRule = categoryRules.find(
       (r) => r.name.toLowerCase() === task._rpg.category.toLowerCase()
@@ -27,7 +24,6 @@ function resolveCollectionCategory(task, categoryRules) {
     };
   }
 
-  // 2. Match against editable user category rules (prioritize task content/labels over broad project name)
   const primaryText = `${(task.labels || []).join(" ")} ${task.content || ""} ${task.description || ""}`.toLowerCase();
   const contextText = `${task._projectName || ""} ${task._sectionName || ""}`.toLowerCase();
 
@@ -51,12 +47,10 @@ function resolveCollectionCategory(task, categoryRules) {
     return { name: bestRule.name, icon: bestRule.icon || "folder", source: "rule" };
   }
 
-  // 3. Fall back to non-Inbox Todoist Project name as a dynamic category!
   if (task._projectName && !/^inbox$/i.test(task._projectName)) {
     return { name: task._projectName, icon: "folder", source: "project" };
   }
 
-  // 4. First Todoist label if available
   if (task.labels?.length) {
     return { name: `#${task.labels[0]}`, icon: "tag", source: "label" };
   }
@@ -64,13 +58,6 @@ function resolveCollectionCategory(task, categoryRules) {
   return { name: "未分類清單", icon: "layers", source: "default" };
 }
 
-/**
- * Enriches raw Todoist tasks into structured RPG Quest objects and partitions them into 4 buckets:
- * - today: Today's active missions
- * - upcoming: Future scheduled missions
- * - collections: Flexible dynamic category lists (unscheduled or list-like items)
- * - overdue: Past-due cleanup queue
- */
 export function organizeQuests({
   rawTasks = [],
   projectsMap = {},
@@ -79,7 +66,6 @@ export function organizeQuests({
   aiTaskCache = {},
   todayStr = getHKDateStr(),
 }) {
-  // Build parent -> subtasks index
   const byId = new Map();
   const childrenMap = new Map();
   for (const t of rawTasks) {
@@ -93,7 +79,6 @@ export function organizeQuests({
     }
   }
 
-  // Only top-level tasks (or orphans whose parent isn't active) become top-level cards
   const topLevelRaw = rawTasks.filter((t) => !t.parent_id || !byId.has(String(t.parent_id)));
 
   const enrichSingle = (t, isSubtask = false) => {
@@ -102,6 +87,8 @@ export function organizeQuests({
     const projectName = projectsMap[String(t.project_id)]?.name || t._projectName || "";
     const sectionName = sectionsMap[String(t.section_id)]?.name || t._sectionName || "";
     const rawSubs = isSubtask ? [] : (childrenMap.get(String(t.id)) || []);
+    const createdIso = t.added_at || t.created_at || null;
+    const ageDays = createdIso ? daysSinceIsoHK(createdIso) : 0;
 
     const draft = {
       ...t,
@@ -110,6 +97,9 @@ export function organizeQuests({
       _projectName: projectName,
       _sectionName: sectionName,
       _subtaskCount: rawSubs.length,
+      _createdIso: createdIso,
+      _ageDays: ageDays,
+      _isStale: !dueDate && ageDays >= STALE_THRESHOLD_DAYS,
     };
 
     const rpg = resolveTaskRPG(draft, aiTaskCache);
@@ -125,6 +115,7 @@ export function organizeQuests({
     upcoming: [],
     collections: [],
     overdue: [],
+    stale: [],
   };
 
   for (const quest of enriched) {
@@ -151,10 +142,12 @@ export function organizeQuests({
       quest._bucket = "collections";
       quest._collection = resolveCollectionCategory(quest, categoryRules);
       buckets.collections.push(quest);
+      if (quest._isStale) {
+        buckets.stale.push(quest);
+      }
     }
   }
 
-  // Sort each bucket meaningfully
   const rankWeight = { S: 5, A: 4, B: 3, C: 2, D: 1 };
   const sortByImportance = (a, b) =>
     (b.priority || 1) - (a.priority || 1) ||
@@ -175,18 +168,50 @@ export function organizeQuests({
   );
 
   buckets.collections.sort(sortByImportance);
+  buckets.stale.sort((a, b) => b._ageDays - a._ageDays);
 
   return { all: enriched, buckets };
 }
 
 /**
- * Applies search query, stat filter, and questType filter.
+ * Extracts interactive personal filter tags (dynamic collections, projects & custom Todoist labels) with live counts.
  */
-export function filterQuests(quests, { query = "", stat = "ALL", questType = "ALL" }) {
+export function extractFilterTags(quests = []) {
+  const counts = new Map();
+  const bump = (key) => {
+    if (!key || /^inbox$/i.test(key)) return;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  };
+
+  for (const q of quests) {
+    if (q._collection?.name) bump(q._collection.name);
+    else if (q._projectName) bump(q._projectName);
+    for (const lbl of q.labels || []) {
+      if (!["STR", "INT", "VIT", "CHA", "main", "daily"].includes(lbl)) {
+        bump(`#${lbl}`);
+      }
+    }
+  }
+
+  return Array.from(counts.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 12);
+}
+
+export function filterQuests(quests, { query = "", stat = "ALL", questType = "ALL", tag = "ALL" }) {
   const q = query.trim().toLowerCase();
   return quests.filter((item) => {
     if (stat !== "ALL" && item._rpg.stat !== stat) return false;
     if (questType !== "ALL" && item._rpg.questType !== questType) return false;
+    if (tag !== "ALL") {
+      const cleanTag = tag.startsWith("#") ? tag.slice(1) : tag;
+      const matchesTag =
+        item._collection?.name === tag ||
+        item._projectName === tag ||
+        (item.labels || []).includes(cleanTag);
+      if (!matchesTag) return false;
+    }
     if (q) {
       const hay = [
         item.content,
@@ -207,12 +232,6 @@ export function filterQuests(quests, { query = "", stat = "ALL", questType = "AL
   });
 }
 
-/**
- * Groups Today's quests into authentic RPG Quest sections:
- * 1. 主線任務 (Main Quests)
- * 2. 任務鏈群組 (Quest Arcs with 2+ related side/daily quests)
- * 3. 日常委託與支線 (Standalone Daily & Side Quests)
- */
 export function buildTodayGroups(quests) {
   const mains = [];
   const others = [];
@@ -221,7 +240,6 @@ export function buildTodayGroups(quests) {
     else others.push(q);
   }
 
-  // Detect Quest Arcs among remaining quests (2+ items sharing same questLine)
   const arcMap = new Map();
   const standalone = [];
   for (const q of others) {
@@ -281,9 +299,6 @@ export function buildTodayGroups(quests) {
   return groups;
 }
 
-/**
- * Groups Upcoming quests by time horizon.
- */
 export function buildUpcomingGroups(quests) {
   const soon = [];
   const week = [];
@@ -334,9 +349,6 @@ export function buildUpcomingGroups(quests) {
   return groups;
 }
 
-/**
- * Groups Collections dynamically by category name (books, anime, drama, supermarket, home, custom projects...).
- */
 export function buildCollectionGroups(quests) {
   const map = new Map();
   for (const q of quests) {
@@ -358,7 +370,7 @@ export function buildCollectionGroups(quests) {
       ...g,
       subtitle: `${g.items.length} 項目`,
       variant: "arc",
-      defaultOpen: idx < 2, // Open first 2 collections, keep rest compact
+      defaultOpen: idx < 2,
       collapseLimit: 5,
     }));
 }

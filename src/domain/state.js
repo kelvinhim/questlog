@@ -1,12 +1,14 @@
 /**
- * QuestLog Domain State (v3 · 8-Bit RPG Edition):
- * - Schema migration v1/v2 -> v3 without losing user XP/gold/logs
- * - Structured Evolving Memory Codex (`memoryProfile`) + prompt compiler
- * - Scheduled Gemini AI Overview configuration (`aiSchedule`) & briefing history (`aiBriefings`)
- * - HK daily stamina reset & non-destructive stat decay
+ * QuestLog Domain State (v4 · 8-Bit RPG Edition):
+ * - Schema migration v1/v2/v3 -> v4 safely preserving all user XP, gold, memory, and logs
+ * - Dynamic Emergent Sub-Attributes (`substats`)
+ * - In-app Guild Bounty Board state (`bountyState`: daily dismissed IDs + AI-generated fresh bounties)
+ * - Natural-day Day One draft cache (`dayOneDrafts`)
+ * - Structured Evolving Memory Codex (`memoryProfile`) & HKT AI Scheduler (`aiSchedule`)
  */
 
 import { daysSinceIsoHK, getHKDateStr } from "../utils/date.js";
+import { createInitialSubstats, normalizeSubstats } from "./substats.js";
 
 export const DEFAULT_CATEGORY_RULES = [
   {
@@ -62,13 +64,13 @@ export const DEFAULT_MEMORY_PROFILE = {
 
 export const DEFAULT_AI_SCHEDULE = {
   enabled: true,
-  autoRun: false, // false = show 8-bit 1-tap alert banner; true = run automatically when opening app after scheduled HKT time
+  autoRun: false,
   preCommuteEnabled: true,
   preCommuteTime: "18:30",
   dailyDebriefEnabled: true,
   dailyDebriefTime: "21:30",
   weeklyEnabled: true,
-  weeklyDay: 0, // 0 = Sunday
+  weeklyDay: 0,
   weeklyTime: "20:30",
   lastRuns: {
     pre_commute: "",
@@ -77,8 +79,15 @@ export const DEFAULT_AI_SCHEDULE = {
   },
 };
 
+export const DEFAULT_BOUNTY_STATE = {
+  date: getHKDateStr(),
+  dismissedIds: [],
+  aiBounties: [],
+  rerollCount: 0,
+};
+
 export const DEFAULT_STATE = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   level: 1,
   xp: 0,
   gold: 120,
@@ -119,10 +128,13 @@ export const DEFAULT_STATE = {
       lastDone: new Date().toISOString(),
     },
   },
+  substats: createInitialSubstats(),
   memory: "",
   memoryProfile: structuredClone(DEFAULT_MEMORY_PROFILE),
   aiSchedule: structuredClone(DEFAULT_AI_SCHEDULE),
   aiBriefings: [],
+  bountyState: structuredClone(DEFAULT_BOUNTY_STATE),
+  dayOneDrafts: {},
   logs: [],
   categoryRules: structuredClone(DEFAULT_CATEGORY_RULES),
   aiTaskCache: {},
@@ -132,9 +144,6 @@ export function createInitialState() {
   return structuredClone(DEFAULT_STATE);
 }
 
-/**
- * Compiles structured Memory Codex into a crisp prompt block for Gemini AI.
- */
 export function compileMemoryContext(state) {
   const mp = state?.memoryProfile || DEFAULT_MEMORY_PROFILE;
   const insightsText = (mp.learnedInsights || [])
@@ -159,29 +168,47 @@ export function compileMemoryContext(state) {
   return blocks.join("\n\n");
 }
 
-/**
- * Safely migrates v1 / v2 persisted state to v3 while keeping all progress intact.
- */
 export function normalizeState(raw) {
   const base = createInitialState();
   if (!raw || typeof raw !== "object") return base;
 
+  const todayHK = getHKDateStr();
   const merged = {
     ...base,
     ...raw,
-    schemaVersion: 3,
+    schemaVersion: 4,
     maxStamina: Math.max(3, Math.min(12, Number(raw.maxStamina) || 6)),
-    logs: Array.isArray(raw.logs) ? raw.logs.slice(0, 80) : [],
+    logs: Array.isArray(raw.logs) ? raw.logs.slice(0, 100) : [],
     aiBriefings: Array.isArray(raw.aiBriefings) ? raw.aiBriefings.slice(0, 15) : [],
+    dayOneDrafts:
+      raw.dayOneDrafts && typeof raw.dayOneDrafts === "object" ? { ...raw.dayOneDrafts } : {},
     categoryRules:
       Array.isArray(raw.categoryRules) && raw.categoryRules.length > 0
         ? raw.categoryRules
         : structuredClone(DEFAULT_CATEGORY_RULES),
     aiTaskCache:
       raw.aiTaskCache && typeof raw.aiTaskCache === "object" ? { ...raw.aiTaskCache } : {},
+    substats: normalizeSubstats(raw.substats),
   };
 
-  // Merge structured memoryProfile cleanly
+  // Reset daily bounty state on a new HK calendar day
+  const incomingBounty = raw.bountyState;
+  if (incomingBounty && incomingBounty.date === todayHK) {
+    merged.bountyState = {
+      date: todayHK,
+      dismissedIds: Array.isArray(incomingBounty.dismissedIds) ? incomingBounty.dismissedIds : [],
+      aiBounties: Array.isArray(incomingBounty.aiBounties) ? incomingBounty.aiBounties : [],
+      rerollCount: Number(incomingBounty.rerollCount) || 0,
+    };
+  } else {
+    merged.bountyState = {
+      date: todayHK,
+      dismissedIds: [],
+      aiBounties: [],
+      rerollCount: 0,
+    };
+  }
+
   const incomingMp = raw.memoryProfile || {};
   merged.memoryProfile = {
     ...structuredClone(DEFAULT_MEMORY_PROFILE),
@@ -191,7 +218,6 @@ export function normalizeState(raw) {
       : structuredClone(DEFAULT_MEMORY_PROFILE.learnedInsights),
   };
 
-  // Merge aiSchedule cleanly
   const incomingSched = raw.aiSchedule || {};
   merged.aiSchedule = {
     ...structuredClone(DEFAULT_AI_SCHEDULE),
@@ -202,7 +228,6 @@ export function normalizeState(raw) {
     },
   };
 
-  // Merge 4 stats
   merged.stats = {};
   for (const key of Object.keys(base.stats)) {
     const incoming = raw.stats?.[key] || {};
@@ -215,8 +240,6 @@ export function normalizeState(raw) {
     };
   }
 
-  // Daily HK stamina reset
-  const todayHK = getHKDateStr();
   if (!raw.schemaVersion || raw.schemaVersion < 2) {
     merged.stamina = merged.maxStamina;
     merged.lastStaminaResetDate = todayHK;

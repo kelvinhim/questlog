@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
-  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、輕量 AI 動態評級、結構化長期記憶庫與定時戰報覆盤。" />
+  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、動態副屬性、輕量 AI 評級與自然日 Day One 總結。" />
   <meta name="theme-color" content="#0c1018" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -89,6 +89,7 @@
           <input id="questSearch" type="text" class="search-input" placeholder="搜尋任務、專案、任務鏈、分類或標籤..." autocomplete="off" />
           <button id="searchClearBtn" type="button" class="search-clear" data-action="clear-search" style="display:none;" aria-label="清除搜尋"></button>
         </div>
+        <!-- Row 1: RPG Attribute & Quest Type Filters -->
         <div class="chip-scroll" role="group" aria-label="屬性與任務類型篩選">
           <button type="button" class="filter-chip active" data-action="filter-stat" data-stat="ALL">全部屬性</button>
           <button type="button" class="filter-chip" data-action="filter-stat" data-stat="STR">STR 體能</button>
@@ -100,9 +101,14 @@
           <button type="button" class="filter-chip" data-action="filter-type" data-type="daily">日常</button>
           <button type="button" class="filter-chip" data-action="filter-type" data-type="side">支線</button>
         </div>
+        <!-- Row 2: Dynamic Personal Category & Todoist Label Filter Chips -->
+        <div id="tagFilterBar" class="chip-scroll" role="group" aria-label="個人分類標籤篩選" style="display:none;"></div>
       </div>
 
       <div id="questBoard"></div>
+
+      <!-- RPG Guild Bounty Board (In-app suggestions; only writes to Todoist when confirmed!) -->
+      <div id="bountyBoardSlot"></div>
 
       <!-- 8-Bit AI Commander Dialogue Box -->
       <section class="panel" style="margin-top:16px;" aria-label="AI 戰術指揮官">
@@ -120,14 +126,22 @@
       </section>
     </section>
 
-    <!-- PAGE 2: CHARACTER STATS -->
+    <!-- PAGE 2: CHARACTER STATS & DYNAMIC SUB-ATTRIBUTES -->
     <section id="page-stats" class="page" aria-label="角色屬性">
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">四大屬性與保鮮期衰減</h2>
+          <h2 class="panel-title">四大主屬性與保鮮期衰減</h2>
           <span class="field-hint">超期每日 -3</span>
         </div>
         <div id="statsList"></div>
+      </section>
+
+      <section class="panel" style="box-shadow:var(--px-frame-cyan);">
+        <div class="panel-head">
+          <h2 class="panel-title">動態副屬性（DYNAMIC TRAITS）</h2>
+          <span class="field-hint">依實際行為自動演化 · 不可手動加點</span>
+        </div>
+        <div id="substatsList" class="substat-grid"></div>
       </section>
 
       <section class="panel">
@@ -150,22 +164,30 @@
       </section>
     </section>
 
-    <!-- PAGE 3: JOURNAL, AI BRIEFINGS & AUDIT -->
+    <!-- PAGE 3: JOURNAL, DAY ONE SUMMARY & AUDIT -->
     <section id="page-log" class="page" aria-label="戰報日誌與 AI 覆盤">
+      <section class="panel" style="box-shadow:var(--px-frame-cyan);">
+        <div class="panel-head">
+          <h2 class="panel-title">DAY ONE 自然日總結建議</h2>
+          <span id="dayOneMeta" class="field-hint"></span>
+        </div>
+        <p style="font-size:12px; color:var(--text-secondary); margin:0 0 8px;">
+          按香港自然日內完成過嘅委託同碎片紀錄整理成總結（唔會照搬口水原句），你可以微調或按「AI 潤飾」再一鍵送去 Day One。
+        </p>
+        <textarea id="dayOneDraft" style="min-height:132px; margin-bottom:10px;"></textarea>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button id="dayOneAiBtn" type="button" class="btn btn-gold btn-sm" data-action="ai-dayone-summary">AI 潤飾自然日總結</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-dayone-local">重整摘要</button>
+        </div>
+        <button id="dayOneBtn" type="button" class="btn btn-primary" data-action="send-dayone">一鍵送去 Day One</button>
+      </section>
+
       <section class="panel" style="box-shadow:var(--px-frame-gold);">
         <div class="panel-head">
           <h2 class="panel-title">GEMINI AI 戰況覆盤與記憶提煉</h2>
           <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
         </div>
         <div id="aiBriefingsList"></div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">DAY ONE 每日戰報結算</h2>
-        </div>
-        <p id="dayOnePreview" style="font-size:13.5px; color:var(--text-secondary); white-space:pre-wrap; margin:0 0 12px;"></p>
-        <button id="dayOneBtn" type="button" class="btn btn-primary" data-action="send-dayone">一鍵送去 Day One</button>
       </section>
 
       <section class="panel">
@@ -177,13 +199,13 @@
 
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">個人過期債務快速清理</h2>
+          <h2 class="panel-title">已過時／陳年任務待刪除清單（手動確認）</h2>
         </div>
         <div id="overdueAuditList"></div>
       </section>
     </section>
 
-    <!-- PAGE 4: SYSTEM, EVOLVING MEMORY & SCHEDULE -->
+    <!-- PAGE 4: SYSTEM, EVOLVING MEMORY, SCHEDULE & SHORTCUTS -->
     <section id="page-settings" class="page" aria-label="系統設定、記憶庫與排程">
       <!-- Structured Evolving Memory Codex -->
       <section class="panel" style="box-shadow:var(--px-frame-cyan);">
@@ -231,7 +253,7 @@
           <h2 class="panel-title">GEMINI AI 定時覆盤排程（HKT）</h2>
         </div>
         <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
-          到咗以下香港時間時段打開 QuestLog，系統會自動提示（或自動執行）由 Gemini 分析今日進度、提煉新記憶，並提出個人化建議。亦可配合 iPhone「捷徑自動化」呼叫 <code>?action=ai_briefing</code> 準時觸發。
+          到咗以下香港時間時段打開 QuestLog，系統會自動提示（或自動執行）由 Gemini 分析今日進度、提煉新記憶，並提出個人化建議。亦可配合下方 Apple 捷徑設定 21:30 自動觸發。
         </p>
 
         <label style="display:flex; align-items:center; gap:9px; font-size:13px; margin-bottom:10px; cursor:pointer;">
@@ -283,6 +305,21 @@
           <button type="button" class="btn btn-secondary btn-sm" data-action="save-ai-schedule">儲存排程</button>
           <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
         </div>
+      </section>
+
+      <!-- Interactive Apple Shortcuts / Bevel Setup -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">APPLE SHORTCUTS / BEVEL 連動設定</h2>
+        </div>
+        <div class="shortcut-guide-box">
+          <strong>點解要手動加一次「打開 URL」？</strong><br />
+          iOS 系統安全規定網頁唔可以直接靜默安裝捷徑（除非用 Apple 裝置匯出嘅 iCloud 簽章檔）。但只需 20 秒設定一次：<br />
+          1. 撳下方<strong>「複製完整網址」</strong><br />
+          2. 撳<strong>「打開捷徑 App」</strong> → 新增動作搜尋<strong>「打開 URL (Open URLs)」</strong>並貼上網址<br />
+          3. 喺捷徑「自動化」綁定（例如體能訓練結束、抵達地點、或每晚 21:30）就完成！
+        </div>
+        <div id="shortcutsSetupList"></div>
       </section>
 
       <!-- Live Diagnostics Console -->
@@ -406,19 +443,6 @@
         </details>
 
         <button type="button" class="btn btn-primary" data-action="save-settings">儲存設定並重新連線</button>
-      </section>
-
-      <!-- Shortcuts & Bevel Deep Links -->
-      <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">APPLE SHORTCUTS / BEVEL 觸發（已防重入）</h2>
-        </div>
-        <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.95;">
-          <div>• 完成 Gym 訓練：<code>?action=gym_done</code></div>
-          <div>• 探父母屋企狗散步：<code>?action=dog_done</code></div>
-          <div>• 定時 AI 戰況覆盤：<code>?action=ai_briefing</code></div>
-          <div>• 自訂回報：<code>?action=custom&amp;title=任務名&amp;stat=VIT&amp;xp=35</code></div>
-        </div>
       </section>
     </section>
   </main>
