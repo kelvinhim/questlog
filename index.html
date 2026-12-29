@@ -3,77 +3,158 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>QuestLog</title>
+  <title>QuestLog · RPG Life OS</title>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
     :root {
-      --bg: #0d0f14; --card: #161a23; --card-border: #252b3b;
-      --text: #f3f4f6; --muted: #9ca3af; --accent: #3b82f6; --gold: #fbbf24;
+      --bg: #090b10;
+      --bg-grad: radial-gradient(circle at 50% -10%, #1c2541 0%, #090b10 58%);
+      --card: rgba(19, 24, 36, 0.92);
+      --card-border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --gold: #fbbf24;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
-      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-      background: var(--bg); color: var(--text); padding-bottom: 92px; line-height: 1.5;
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      background: var(--bg-grad);
+      background-attachment: fixed;
+      color: var(--text);
+      padding-bottom: 96px;
+      line-height: 1.5;
     }
-    .container { max-width: 600px; margin: 0 auto; padding: 16px; }
-    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
-    .header h1 { font-size: 20px; margin: 0; letter-spacing: 0.4px; }
+    .container { max-width: 620px; margin: 0 auto; padding: 16px; }
+    .header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; gap: 8px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand-sigil {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid; place-items: center; font-size: 14px; font-weight: 800; color: #050816;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+    }
+    .header h1 { font-size: 19px; margin: 0; letter-spacing: 0.6px; font-weight: 800; }
     .header-right { display: flex; align-items: center; gap: 6px; }
     .badge {
-      font-size: 11px; padding: 4px 10px; border-radius: 999px;
-      background: rgba(59,130,246,0.18); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35); white-space: nowrap;
+      font-size: 11px; padding: 4px 10px; border-radius: 999px; font-weight: 600;
+      background: rgba(56,189,248,0.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35);
+      white-space: nowrap;
     }
+    .badge.ok { background: rgba(16,185,129,0.16); color: #6ee7b7; border-color: rgba(16,185,129,0.4); }
+    .badge.err { background: rgba(239,68,68,0.18); color: #fca5a5; border-color: rgba(239,68,68,0.45); }
     .btn-auth {
-      background: #1f2937; color: #f3f4f6; border: 1px solid #374151;
-      border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+      background: rgba(30,41,59,0.9); color: #f8fafc; border: 1px solid rgba(148,163,184,0.28);
+      border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 600; cursor: pointer;
     }
-    .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--card-border);
+      border-radius: 16px; padding: 14px; margin-bottom: 12px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+    }
+    .hud-card {
+      position: relative; overflow: hidden;
+      border-color: rgba(129, 140, 248, 0.35);
+    }
+    .hud-card::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(120deg, rgba(56,189,248,0.08), transparent 45%, rgba(251,191,36,0.06));
+    }
     .hud-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-    .hud-lvl { font-weight: 700; font-size: 16px; }
-    .hud-gold { color: var(--gold); font-weight: 600; font-size: 14px; }
-    .bar-bg { width: 100%; height: 8px; background: #262c3a; border-radius: 999px; overflow: hidden; }
-    .bar-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #8b5cf6); border-radius: 999px; transition: width 0.3s ease; }
-    .stamina-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 8px; }
-    .section-title { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; margin: 14px 0 8px; }
+    .hud-lvl { font-weight: 800; font-size: 17px; letter-spacing: 0.4px; }
+    .hud-gold { color: var(--gold); font-weight: 700; font-size: 14px; }
+    .bar-bg { width: 100%; height: 9px; background: rgba(15,23,42,0.95); border-radius: 999px; overflow: hidden; border: 1px solid rgba(148,163,184,0.14); }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; transition: width 0.35s ease; }
+    .stamina-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 9px; }
+    .section-head {
+      display: flex; justify-content: space-between; align-items: center;
+      margin: 14px 0 8px;
+    }
+    .section-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.9px; font-weight: 700; margin: 0; }
+    .error-banner {
+      background: rgba(127, 29, 29, 0.38); border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
+      font-size: 13px; display: none;
+    }
+    .error-banner-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 4px; }
     .task-item {
-      display: flex; align-items: flex-start; gap: 10px; padding: 12px;
-      border-radius: 12px; background: #1c212d; border: 1px solid #2a3142; margin-bottom: 8px;
+      display: flex; align-items: flex-start; gap: 11px; padding: 12px;
+      border-radius: 14px; background: rgba(15,23,42,0.75); border: 1px solid rgba(148,163,184,0.15);
+      margin-bottom: 8px;
     }
-    .task-check { width: 22px; height: 22px; border-radius: 6px; border: 2px solid #4b5563; background: transparent; flex-shrink: 0; margin-top: 2px; cursor: pointer; }
-    .task-content { flex: 1; }
-    .task-title { font-size: 15px; font-weight: 500; }
+    .task-check {
+      width: 22px; height: 22px; border-radius: 7px; border: 2px solid #64748b;
+      background: transparent; flex-shrink: 0; margin-top: 2px; cursor: pointer;
+    }
+    .task-check:hover { border-color: var(--accent); }
+    .task-content { flex: 1; min-width: 0; }
+    .task-title { font-size: 15px; font-weight: 600; word-break: break-word; }
     .task-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
-    textarea, input {
-      width: 100%; background: #11141c; color: var(--text); border: 1px solid #2d3548;
-      border-radius: 12px; padding: 11px; font-size: 15px; font-family: inherit; margin-bottom: 8px;
+    .pill {
+      display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px;
+      border-radius: 999px; margin-right: 6px; border: 1px solid transparent;
     }
-    textarea { min-height: 76px; resize: vertical; }
+    .pill-str { color: #fca5a5; background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.3); }
+    .pill-int { color: #c4b5fd; background: rgba(139,92,246,0.14); border-color: rgba(139,92,246,0.3); }
+    .pill-vit { color: #6ee7b7; background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.3); }
+    .pill-cha { color: #fcd34d; background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.3); }
+    textarea, input {
+      width: 100%; background: rgba(9,11,16,0.9); color: var(--text);
+      border: 1px solid rgba(148,163,184,0.22); border-radius: 12px; padding: 11px;
+      font-size: 15px; font-family: inherit; margin-bottom: 8px;
+    }
+    textarea { min-height: 78px; resize: vertical; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      background: var(--accent); color: #fff; border: none; border-radius: 12px;
-      padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer; width: 100%;
+      background: linear-gradient(135deg, #0284c7, #4f46e5); color: #fff; border: none;
+      border-radius: 12px; padding: 10px 14px; font-size: 14px; font-weight: 700; cursor: pointer; width: 100%;
     }
-    .btn-secondary { background: #262d3d; color: var(--text); border: 1px solid #374151; }
-    .btn-dayone { background: #0284c7; }
-    .btn-fantastical { background: #e11d48; margin-top: 8px; text-decoration: none; }
-    .btn-sm { width: auto; padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary { background: rgba(30,41,59,0.9); color: var(--text); border: 1px solid rgba(148,163,184,0.25); }
+    .btn-dayone { background: linear-gradient(135deg, #0369a1, #0ea5e9); }
+    .btn-fantastical { background: linear-gradient(135deg, #be123c, #f43f5e); margin-top: 8px; text-decoration: none; }
+    .btn-sm { width: auto; padding: 6px 10px; font-size: 12px; border-radius: 9px; white-space: nowrap; }
     .stat-row { margin-bottom: 14px; }
     .stat-head { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 5px; }
     .stat-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .ai-box { background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.28); border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 14px; white-space: pre-wrap; }
+    .ai-box {
+      background: rgba(15,23,42,0.85); border: 1px solid rgba(56,189,248,0.32);
+      border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 14px; white-space: pre-wrap;
+    }
+    .ai-box.err { border-color: rgba(248,113,113,0.6); color: #fecaca; background: rgba(127,29,29,0.25); }
+    .diag-item {
+      font-size: 12px; padding: 8px 10px; border-radius: 10px; margin-bottom: 6px;
+      background: rgba(9,11,16,0.75); border-left: 3px solid var(--muted);
+    }
+    .diag-item.ok { border-left-color: var(--ok); }
+    .diag-item.err { border-left-color: var(--err); color: #fecaca; }
     .page { display: none; }
     .page.active { display: block; }
     .tab-bar {
-      position: fixed; bottom: 0; left: 0; right: 0; background: rgba(18,21,29,0.96); backdrop-filter: blur(12px);
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: rgba(9,11,16,0.92); backdrop-filter: blur(14px);
       border-top: 1px solid var(--card-border); display: flex; justify-content: space-around;
       padding: 10px 4px calc(10px + env(safe-area-inset-bottom)); z-index: 50;
     }
     .tab-btn { background: none; border: none; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; flex: 1; }
-    .tab-btn.active { color: #60a5fa; font-weight: 600; }
+    .tab-btn.active { color: var(--accent); font-weight: 700; }
     .tab-icon { font-size: 19px; }
-    .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #10b981; color: #052e16; font-weight: 700; font-size: 13px; padding: 9px 16px; border-radius: 999px; z-index: 100; display: none; }
-    code { font-size: 12px; background: #11141c; padding: 2px 5px; border-radius: 5px; color: #93c5fd; word-break: break-all; }
+    .toast {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      background: #10b981; color: #052e16; font-weight: 800; font-size: 13px;
+      padding: 9px 16px; border-radius: 999px; z-index: 100; display: none; max-width: 92vw; text-align: center;
+    }
+    .toast.err { background: #ef4444; color: #fff; }
+    code { font-size: 12px; background: #090b10; padding: 2px 5px; border-radius: 5px; color: #7dd3fc; word-break: break-all; }
   </style>
 </head>
 <body>
@@ -81,15 +162,27 @@
 
   <div class="container">
     <div class="header">
-      <h1>QuestLog</h1>
+      <div class="brand">
+        <div class="brand-sigil">Q</div>
+        <h1>QuestLog</h1>
+      </div>
       <div class="header-right">
         <span id="syncBadge" class="badge">未登入</span>
         <button id="authBtn" class="btn-auth" onclick="handleAuthClick()">Google 登入</button>
       </div>
     </div>
 
+    <div id="errorBanner" class="error-banner">
+      <div class="error-banner-head">
+        <span id="errorBannerTitle">系統診斷警告</span>
+        <button class="btn btn-secondary btn-sm" onclick="clearErrorBanner()">關閉</button>
+      </div>
+      <div id="errorBannerDetail"></div>
+    </div>
+
+    <!-- Page 1: Today -->
     <section id="page-today" class="page active">
-      <div class="card">
+      <div class="card hud-card">
         <div class="hud-top">
           <div class="hud-lvl">LVL <span id="hudLvl">1</span> · <span id="hudXp">0</span>/<span id="hudNextXp">200</span> XP</div>
           <div class="hud-gold">🪙 <span id="hudGold">120</span></div>
@@ -101,14 +194,19 @@
         </div>
       </div>
 
-      <div class="section-title">今日任務 (Todoist)</div>
+      <div class="section-head">
+        <h2 class="section-title">今日委託 (Todoist /api/v1)</h2>
+        <button class="btn btn-secondary btn-sm" onclick="fetchTodoist(true)">重新同步</button>
+      </div>
       <div id="todayTasks"></div>
 
-      <div class="section-title">Typeless / Gemini 指揮官</div>
+      <div class="section-head">
+        <h2 class="section-title">Typeless / Gemini 指揮官</h2>
+      </div>
       <div class="card">
         <textarea id="aiInput" placeholder="直接用 Typeless 講今日做咗咩、想加咩任務，或者想約人食飯加落 Fantastical..."></textarea>
         <div style="display:flex; gap:8px;">
-          <button class="btn" onclick="sendToGemini()">發送俾 Gemini</button>
+          <button id="geminiBtn" class="btn" onclick="sendToGemini()">發送俾 Gemini</button>
           <button class="btn btn-secondary btn-sm" onclick="logQuickUpdate()">只記日誌</button>
         </div>
         <div id="aiReplyBox" class="ai-box" style="display:none;"></div>
@@ -116,48 +214,56 @@
       </div>
     </section>
 
+    <!-- Page 2: Stats -->
     <section id="page-stats" class="page">
       <div class="card">
-        <div class="section-title" style="margin-top:0;">四大屬性與保鮮期</div>
+        <div class="section-title" style="margin-bottom:10px;">四大屬性與保鮮期衰減</div>
         <div id="statsList"></div>
       </div>
       <div class="card">
-        <div class="section-title" style="margin-top:0;">核心生活習慣</div>
-        <div class="task-meta" style="line-height:1.8;">
-          • <strong>STR</strong>：每週 3–5 次 Gym、踢波、打網球（保鮮期 3 日）<br/>
-          • <strong>INT</strong>：工作項目、《伊利亞德》閱讀、新工具研究（保鮮期 2 日）<br/>
-          • <strong>VIT</strong>：洗衫、煮飯帶飯、執屋（保鮮期 4 日）<br/>
-          • <strong>CHA</strong>：返父母屋企探狗散步、約朋友聚會（保鮮期 6 日）
+        <div class="section-title" style="margin-bottom:8px;">核心生活習慣</div>
+        <div class="task-meta" style="line-height:1.85;">
+          • <span class="pill pill-str">STR</span> 每週 3–5 次 Gym、踢波、打網球（保鮮期 3 日）<br/>
+          • <span class="pill pill-int">INT</span> 工作項目、《伊利亞德》閱讀、新工具研究（保鮮期 2 日）<br/>
+          • <span class="pill pill-vit">VIT</span> 洗衫、煮飯帶飯、執屋（保鮮期 4 日）<br/>
+          • <span class="pill pill-cha">CHA</span> 返父母屋企探狗散步、約朋友聚會（保鮮期 6 日）
         </div>
       </div>
     </section>
 
+    <!-- Page 3: Log & Audit -->
     <section id="page-log" class="page">
-      <div class="card" style="border-color:#0284c7;">
-        <div class="section-title" style="margin-top:0; color:#38bdf8;">Day One 同步建議</div>
-        <p id="dayOnePreview" style="font-size:14px; margin:6px 0 10px;">今日暫未有足夠碎片紀錄，喺「今日大廳」更新一兩句後，呢度就會自動幫你整理。</p>
+      <div class="card" style="border-color:rgba(56,189,248,0.4);">
+        <div class="section-title" style="color:#7dd3fc; margin-bottom:6px;">Day One 結算建議</div>
+        <p id="dayOnePreview" style="font-size:14px; margin:4px 0 10px;">今日暫未有足夠碎片紀錄。</p>
         <button class="btn btn-dayone" onclick="sendToDayOne()">一鍵送去 Day One</button>
       </div>
       <div class="card">
-        <div class="section-title" style="margin-top:0;">最近更新紀錄</div>
+        <div class="section-title" style="margin-bottom:8px;">最近更新紀錄</div>
         <div id="logList" class="task-meta">暫時未有紀錄。</div>
       </div>
       <div class="card">
-        <div class="section-title" style="margin-top:0;">Todoist 過期任務大掃除</div>
+        <div class="section-title" style="margin-bottom:8px;">Todoist 過期任務大掃除</div>
         <div id="overdueList" class="task-meta">未連接 Todoist 或暫無過期任務。</div>
       </div>
     </section>
 
+    <!-- Page 4: Settings & Diagnostics -->
     <section id="page-settings" class="page">
       <div class="card">
-        <div class="section-title" style="margin-top:0;">帳號狀態</div>
-        <div id="accountInfo" class="task-meta" style="margin-bottom:8px;">尚未登入 Google 帳號（目前只儲存喺本機瀏覽器）。</div>
+        <div class="section-title" style="margin-bottom:8px;">連線診斷紀錄 (Error Log)</div>
+        <div id="diagList" class="task-meta">暫無連線紀錄。</div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-bottom:8px;">帳號狀態</div>
+        <div id="accountInfo" class="task-meta" style="margin-bottom:8px;">尚未登入 Google 帳號。</div>
         <button class="btn btn-secondary" onclick="handleAuthClick()" id="settingsAuthBtn">使用 Google 帳號登入</button>
       </div>
 
       <div class="card">
-        <div class="section-title" style="margin-top:0;">API 鎖匙設定 (只儲喺本機瀏覽器)</div>
-        <label class="task-meta">Firebase Config (JSON 格式)</label>
+        <div class="section-title" style="margin-bottom:8px;">API 鎖匙設定 (只儲喺本機瀏覽器)</div>
+        <label class="task-meta">Firebase Config (純 JSON 格式)</label>
         <textarea id="cfgFirebase" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
 
         <label class="task-meta">Todoist API Token</label>
@@ -173,13 +279,13 @@
       </div>
 
       <div class="card">
-        <div class="section-title" style="margin-top:0;">Gemini 長期記憶檔 (Memory)</div>
+        <div class="section-title" style="margin-bottom:8px;">Gemini 長期記憶檔 (Memory)</div>
         <textarea id="memoryText" style="min-height:110px;"></textarea>
         <button class="btn btn-secondary" onclick="saveMemory()">儲存記憶</button>
       </div>
 
       <div class="card">
-        <div class="section-title" style="margin-top:0;">Shortcut / Bevel 快速觸發連結</div>
+        <div class="section-title" style="margin-bottom:8px;">Shortcut / Bevel 快速觸發連結</div>
         <div class="task-meta" style="line-height:1.8;">
           • 做完 Gym：<code>?action=gym_done</code><br/>
           • 探完狗：<code>?action=dog_done</code>
@@ -214,41 +320,94 @@
 
     let state = JSON.parse(localStorage.getItem("ql_state")) || structuredClone(DEFAULT_STATE);
     let config = JSON.parse(localStorage.getItem("ql_config")) || {};
+    let diagnostics = [];
     let db = null, auth = null, currentUser = null, todoistTasks = [];
+    let todoistStatus = "idle"; // idle | loading | ok | err
+    let todoistErrorMsg = "";
 
-    function showToast(msg) {
-      const el = document.getElementById("toast");
-      el.textContent = msg; el.style.display = "block";
-      setTimeout(() => (el.style.display = "none"), 2200);
+    function recordDiag(source, ok, detail) {
+      diagnostics.unshift({ time: new Date().toLocaleTimeString("zh-HK"), source, ok, detail });
+      diagnostics = diagnostics.slice(0, 12);
+      renderDiag();
     }
+
+    function showErrorBanner(title, detail) {
+      const el = document.getElementById("errorBanner");
+      document.getElementById("errorBannerTitle").textContent = title;
+      document.getElementById("errorBannerDetail").textContent = detail;
+      el.style.display = "block";
+    }
+
+    window.clearErrorBanner = function() {
+      document.getElementById("errorBanner").style.display = "none";
+    };
+
+    function showToast(msg, isErr = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = isErr ? "toast err" : "toast";
+      el.style.display = "block";
+      setTimeout(() => (el.style.display = "none"), 2800);
+    }
+
+    function setSyncBadge(text, mode = "") {
+      const badge = document.getElementById("syncBadge");
+      badge.textContent = text;
+      badge.className = mode ? `badge ${mode}` : "badge";
+    }
+
+    function renderDiag() {
+      const el = document.getElementById("diagList");
+      if (!el) return;
+      el.innerHTML = diagnostics.length
+        ? diagnostics.map(d => `<div class="diag-item ${d.ok ? "ok" : "err"}"><strong>[${d.time}] ${d.source}</strong> · ${d.ok ? "OK" : "ERR"}<br/>${d.detail}</div>`).join("")
+        : "暫無連線紀錄。";
+    }
+
     function persistLocal() { localStorage.setItem("ql_state", JSON.stringify(state)); }
     function getUserDocRef() { return (db && currentUser) ? doc(db, "users", currentUser.uid, "questlog", "main") : null; }
 
     function updateAuthUI() {
-      const badge = document.getElementById("syncBadge");
       const authBtn = document.getElementById("authBtn");
       const settingsAuthBtn = document.getElementById("settingsAuthBtn");
       const accountInfo = document.getElementById("accountInfo");
       const userLabel = document.getElementById("userLabel");
       if (currentUser) {
-        badge.textContent = "已同步"; authBtn.textContent = "登出"; settingsAuthBtn.textContent = "登出 Google 帳號";
+        setSyncBadge("已同步", "ok");
+        authBtn.textContent = "登出";
+        settingsAuthBtn.textContent = "登出 Google 帳號";
         accountInfo.textContent = `已登入：${currentUser.displayName || currentUser.email}（UID: ${currentUser.uid.slice(0, 8)}...）`;
         userLabel.textContent = currentUser.displayName || "已登入用戶";
       } else {
-        badge.textContent = db ? "未登入" : "本地模式"; authBtn.textContent = "Google 登入"; settingsAuthBtn.textContent = "使用 Google 帳號登入";
-        accountInfo.textContent = "尚未登入 Google 帳號（目前只儲存喺本機瀏覽器）。"; userLabel.textContent = "本地模式";
+        setSyncBadge(db ? "未登入" : "本地模式", "");
+        authBtn.textContent = "Google 登入";
+        settingsAuthBtn.textContent = "使用 Google 帳號登入";
+        accountInfo.textContent = "尚未登入 Google 帳號（目前只儲存喺本機瀏覽器）。";
+        userLabel.textContent = "本地模式";
       }
     }
 
     async function loadUserState() {
       const ref = getUserDocRef();
       if (!ref) return;
+      const t0 = performance.now();
       try {
         const snap = await getDoc(ref);
-        if (snap.exists()) { state = { ...DEFAULT_STATE, ...snap.data() }; persistLocal(); showToast("已載入雲端個人進度"); }
-        else { await setDoc(ref, state); showToast("已建立你嘅專屬雲端存檔"); }
+        const ms = Math.round(performance.now() - t0);
+        if (snap.exists()) {
+          state = { ...DEFAULT_STATE, ...snap.data() };
+          persistLocal();
+          recordDiag("Firestore Read", true, `${ms}ms · 已載入個人存檔`);
+        } else {
+          await setDoc(ref, state);
+          recordDiag("Firestore Init", true, `${ms}ms · 已建立個人存檔`);
+        }
         renderAll();
-      } catch (e) { console.error(e); document.getElementById("syncBadge").textContent = "規則/讀取錯誤"; }
+      } catch (e) {
+        setSyncBadge("規則/讀取錯誤", "err");
+        recordDiag("Firestore Read", false, `${e.code || "error"}: ${e.message}`);
+        showErrorBanner("Firestore 讀取失敗", `${e.code || ""} ${e.message}`);
+      }
     }
 
     async function initFirebase() {
@@ -256,33 +415,76 @@
       try {
         const fbCfg = typeof config.firebase === "string" ? JSON.parse(config.firebase) : config.firebase;
         const app = getApps().length ? getApps()[0] : initializeApp(fbCfg);
-        db = getFirestore(app); auth = getAuth(app);
+        db = getFirestore(app);
+        auth = getAuth(app);
+        recordDiag("Firebase Init", true, `Project: ${fbCfg.projectId || "unknown"}`);
         onAuthStateChanged(auth, async (user) => {
-          currentUser = user; updateAuthUI();
+          currentUser = user;
+          updateAuthUI();
           if (user) await loadUserState();
         });
-      } catch (e) { console.error(e); document.getElementById("syncBadge").textContent = "Firebase 錯誤"; }
+      } catch (e) {
+        setSyncBadge("Firebase 錯誤", "err");
+        recordDiag("Firebase Config", false, e.message);
+        showErrorBanner("Firebase Config 解析失敗", `請確認貼入嘅係純 JSON（唔好有 const firebaseConfig =）。詳情：${e.message}`);
+      }
     }
 
     window.handleAuthClick = async function() {
-      if (!auth) { showToast("請先喺「設定」貼入 Firebase Config 並儲存"); switchTab("settings", document.querySelectorAll(".tab-btn")[3]); return; }
-      if (currentUser) { await signOut(auth); showToast("已登出"); return; }
-      try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-      catch (e) { console.error(e); showToast("登入失敗，請確認已開啟 Google 登入及 Authorized domains"); }
+      if (!auth) {
+        showToast("請先喺設定貼入 Firebase Config", true);
+        switchTab("settings", document.querySelectorAll(".tab-btn")[3]);
+        return;
+      }
+      if (currentUser) {
+        await signOut(auth);
+        recordDiag("Auth", true, "已登出");
+        showToast("已登出");
+        return;
+      }
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (e) {
+        recordDiag("Google Login", false, `${e.code || ""} ${e.message}`);
+        showErrorBanner("Google 登入失敗", `${e.code || ""} ${e.message}`);
+      }
     };
 
-    async function saveState() { persistLocal(); const ref = getUserDocRef(); if (ref) { try { await setDoc(ref, state); } catch (e) { console.error(e); } } renderAll(); }
+    async function saveState() {
+      persistLocal();
+      const ref = getUserDocRef();
+      if (ref) {
+        try {
+          await setDoc(ref, state);
+          recordDiag("Firestore Write", true, "已同步至雲端");
+        } catch (e) {
+          setSyncBadge("同步失敗", "err");
+          recordDiag("Firestore Write", false, `${e.code || ""} ${e.message}`);
+          showErrorBanner("雲端同步失敗", `${e.code || ""} ${e.message}`);
+        }
+      }
+      renderAll();
+    }
 
     function addXp(amount, statKey) {
-      state.xp += amount; state.gold += Math.round(amount / 2);
-      if (statKey && state.stats[statKey]) { state.stats[statKey].value = Math.min(100, state.stats[statKey].value + 1); state.stats[statKey].lastDone = new Date().toISOString(); }
-      while (state.xp >= state.level * 200) { state.xp -= state.level * 200; state.level += 1; showToast(`升級！LV ${state.level} 🎉`); }
+      state.xp += amount;
+      state.gold += Math.round(amount / 2);
+      if (statKey && state.stats[statKey]) {
+        state.stats[statKey].value = Math.min(100, state.stats[statKey].value + 1);
+        state.stats[statKey].lastDone = new Date().toISOString();
+      }
+      while (state.xp >= state.level * 200) {
+        state.xp -= state.level * 200;
+        state.level += 1;
+        showToast(`升級！LV ${state.level} 🎉`);
+      }
       saveState();
     }
 
-async function fetchTodoist() {
+    window.fetchTodoist = async function(notify = false) {
       const token = (config.todoist || "").trim();
       if (!token) {
+        todoistStatus = "ok";
         todoistTasks = [
           { id: "demo1", content: "去 Gym 操背 / 帶氧 (STR)", due: { date: new Date().toISOString().slice(0, 10) } },
           { id: "demo2", content: "洗衫同準備聽日返工飯盒 (VIT)", due: { date: new Date().toISOString().slice(0, 10) } },
@@ -291,22 +493,34 @@ async function fetchTodoist() {
         renderTasks();
         return;
       }
+      todoistStatus = "loading";
+      renderTasks();
+      const t0 = performance.now();
       try {
         const res = await fetch("https://api.todoist.com/api/v1/tasks", {
           headers: { Authorization: `Bearer ${token}` }
         });
+        const ms = Math.round(performance.now() - t0);
         if (!res.ok) {
-          const errText = await res.text().catch(() => "");
-          throw new Error(`Todoist ${res.status}: ${errText}`);
+          const body = await res.text().catch(() => "");
+          throw new Error(`HTTP ${res.status} (${ms}ms) ${body.slice(0, 120)}`);
         }
         const data = await res.json();
         todoistTasks = Array.isArray(data) ? data : (data.results || []);
+        todoistStatus = "ok";
+        todoistErrorMsg = "";
+        recordDiag("Todoist /api/v1", true, `${ms}ms · 讀取 ${todoistTasks.length} 項任務`);
+        if (notify) showToast(`Todoist 已同步 (${todoistTasks.length} 項)`);
         renderTasks();
       } catch (e) {
-        console.error(e);
-        showToast(`Todoist 讀取失敗：${e.message || "請檢查 Token"}`);
+        todoistStatus = "err";
+        todoistErrorMsg = e.message || String(e);
+        recordDiag("Todoist /api/v1", false, todoistErrorMsg);
+        showErrorBanner("Todoist 讀取失敗", todoistErrorMsg);
+        showToast("Todoist 讀取失敗", true);
+        renderTasks();
       }
-    }
+    };
 
     window.completeTask = async function(id, title) {
       const token = (config.todoist || "").trim();
@@ -316,13 +530,15 @@ async function fetchTodoist() {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) {
-          showToast(`完成同步失敗 (${res.status})`);
+          const msg = `HTTP ${res.status}`;
+          recordDiag("Todoist Close", false, msg);
+          showErrorBanner("完成任務同步失敗", msg);
           return;
         }
       }
       todoistTasks = todoistTasks.filter(t => String(t.id) !== String(id));
       const statKey = /gym|波|跑|運動|STR/i.test(title) ? "STR" : /狗|朋友|食飯|CHA/i.test(title) ? "CHA" : /洗衫|飯盒|屋企|VIT/i.test(title) ? "VIT" : "INT";
-      state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: `完成任務：${title}` });
+      state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: `完成委託：${title}` });
       addXp(30, statKey);
       showToast(`完成！+30 XP (${statKey})`);
       renderTasks();
@@ -336,7 +552,9 @@ async function fetchTodoist() {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) {
-          showToast(`刪除同步失敗 (${res.status})`);
+          const msg = `HTTP ${res.status}`;
+          recordDiag("Todoist Delete", false, msg);
+          showErrorBanner("刪除任務同步失敗", msg);
           return;
         }
       }
@@ -345,15 +563,55 @@ async function fetchTodoist() {
       showToast("已刪除任務");
     };
 
+    function detectPill(title) {
+      if (/gym|波|跑|運動|STR/i.test(title)) return `<span class="pill pill-str">STR</span>`;
+      if (/狗|朋友|食飯|CHA/i.test(title)) return `<span class="pill pill-cha">CHA</span>`;
+      if (/洗衫|飯盒|屋企|VIT/i.test(title)) return `<span class="pill pill-vit">VIT</span>`;
+      return `<span class="pill pill-int">INT</span>`;
+    }
+
     function renderTasks() {
+      const todayEl = document.getElementById("todayTasks");
+      const overdueEl = document.getElementById("overdueList");
+
+      if (todoistStatus === "loading") {
+        todayEl.innerHTML = `<div class="card task-meta">正在同步 Todoist 任務...</div>`;
+        return;
+      }
+      if (todoistStatus === "err") {
+        todayEl.innerHTML = `
+          <div class="card" style="border-color:rgba(248,113,113,0.5);">
+            <div style="color:#fca5a5; font-weight:700; margin-bottom:4px;">Todoist 同步失敗</div>
+            <div class="task-meta" style="margin-bottom:8px;">${todoistErrorMsg}</div>
+            <button class="btn btn-secondary btn-sm" onclick="fetchTodoist(true)">重試</button>
+          </div>`;
+        return;
+      }
+
       const todayStr = new Date().toISOString().slice(0, 10);
       const todayList = todoistTasks.filter(t => !t.due || t.due.date === todayStr);
       const overdueList = todoistTasks.filter(t => t.due && t.due.date < todayStr);
-      document.getElementById("todayTasks").innerHTML = todayList.length
-        ? todayList.map(t => `<div class="task-item"><button class="task-check" onclick="completeTask('${t.id}', '${t.content.replace(/'/g, "")}')"></button><div class="task-content"><div class="task-title">${t.content}</div><div class="task-meta">${t.due ? t.due.date : "無期限"} · +30 XP</div></div></div>`).join("")
-        : `<div class="card task-meta">今日任務全部搞掂！安心抖下啦。</div>`;
-      document.getElementById("overdueList").innerHTML = overdueList.length
-        ? overdueList.map(t => `<div class="task-item"><div class="task-content"><div class="task-title">${t.content}</div><div class="task-meta" style="color:#fca5a5;">已過期：${t.due.date}</div></div><button class="btn btn-secondary btn-sm" onclick="deleteTodoistTask('${t.id}')">刪除</button></div>`).join("")
+
+      todayEl.innerHTML = todayList.length
+        ? todayList.map(t => `
+          <div class="task-item">
+            <button class="task-check" onclick="completeTask('${t.id}', '${String(t.content).replace(/'/g, "")}')"></button>
+            <div class="task-content">
+              <div class="task-title">${t.content}</div>
+              <div class="task-meta">${detectPill(t.content)}${t.due ? t.due.date : "無期限"} · +30 XP / +15 🪙</div>
+            </div>
+          </div>`).join("")
+        : `<div class="card task-meta">今日委託全部完成！可以進入晚間休息。</div>`;
+
+      overdueEl.innerHTML = overdueList.length
+        ? overdueList.map(t => `
+          <div class="task-item">
+            <div class="task-content">
+              <div class="task-title">${t.content}</div>
+              <div class="task-meta" style="color:#fca5a5;">已過期：${t.due.date}</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="deleteTodoistTask('${t.id}')">刪除</button>
+          </div>`).join("")
         : "冇過期任務，好乾淨！";
     }
 
@@ -364,12 +622,22 @@ async function fetchTodoist() {
       document.getElementById("hudNextXp").textContent = nextXp;
       document.getElementById("hudGold").textContent = state.gold;
       document.getElementById("xpFill").style.width = `${Math.min(100, (state.xp / nextXp) * 100)}%`;
+
       const now = Date.now();
       document.getElementById("statsList").innerHTML = Object.entries(state.stats).map(([k, s]) => {
         const remain = s.cooldownDays - Math.floor((now - new Date(s.lastDone).getTime()) / 86400000);
-        return `<div class="stat-row"><div class="stat-head"><strong>${s.label}</strong><span>${s.value} / 100</span></div><div class="bar-bg"><div class="bar-fill" style="width:${s.value}%; background:${s.color};"></div></div><div class="stat-sub">${remain >= 0 ? `距離衰減仲有 ${remain} 日` : `已過保鮮期 ${Math.abs(remain)} 日（需要補充）`}</div></div>`;
+        const statusText = remain >= 0 ? `保鮮期剩餘 ${remain} 日` : `已衰減 ${Math.abs(remain)} 日（建議補充）`;
+        return `
+          <div class="stat-row">
+            <div class="stat-head"><strong>${s.label}</strong><span>${s.value} / 100</span></div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${s.value}%; background:${s.color};"></div></div>
+            <div class="stat-sub">${statusText}</div>
+          </div>`;
       }).join("");
-      document.getElementById("logList").innerHTML = state.logs.length ? state.logs.slice(0, 15).map(l => `<div style="margin-bottom:8px;"><strong>${l.time}</strong><br/>${l.text}</div>`).join("") : "暫時未有紀錄。";
+
+      document.getElementById("logList").innerHTML = state.logs.length
+        ? state.logs.slice(0, 15).map(l => `<div style="margin-bottom:8px;"><strong>${l.time}</strong><br/>${l.text}</div>`).join("")
+        : "暫時未有紀錄。";
       document.getElementById("dayOnePreview").textContent = state.logs.slice(0, 5).map(l => `• ${l.text}`).join("\n") || "今日暫未有碎片紀錄。";
       document.getElementById("memoryText").value = state.memory || "";
     }
@@ -378,29 +646,80 @@ async function fetchTodoist() {
       const txt = document.getElementById("aiInput").value.trim();
       if (!txt) return;
       state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: txt });
-      document.getElementById("aiInput").value = ""; addXp(15); showToast("已記低日誌 +15 XP");
+      document.getElementById("aiInput").value = "";
+      addXp(15);
+      showToast("已記低日誌 +15 XP");
     };
 
     window.sendToGemini = async function() {
       const txt = document.getElementById("aiInput").value.trim();
       if (!txt) return;
+      const key = (config.gemini || "").trim();
       state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: txt });
-      const replyBox = document.getElementById("aiReplyBox"); const actionsEl = document.getElementById("actionButtons");
-      replyBox.style.display = "block"; actionsEl.innerHTML = "";
-      if (!config.gemini) { replyBox.textContent = "未設定 Gemini API Key，已先幫你將呢句記落日誌 (+15 XP)。"; addXp(15); return; }
+      persistLocal();
+
+      const replyBox = document.getElementById("aiReplyBox");
+      const actionsEl = document.getElementById("actionButtons");
+      const btn = document.getElementById("geminiBtn");
+      replyBox.style.display = "block";
+      replyBox.className = "ai-box";
+      actionsEl.innerHTML = "";
+
+      if (!key) {
+        replyBox.textContent = "未設定 Gemini API Key，已先幫你將呢句記落日誌 (+15 XP)。";
+        addXp(15);
+        return;
+      }
+
+      btn.disabled = true;
       replyBox.textContent = "思考中...";
       const prompt = `你係用戶嘅個人 RPG 助理（用廣東話口語、簡短直接回覆）。\n用戶記憶：${state.memory}\n用戶目前任務：${todoistTasks.map(t => t.content).join("；")}\n用戶剛剛講：「${txt}」\n如提到具體日期/時間要加行程，最後一行輸出：[FANTASTICAL:日程描述]`;
+
+      const t0 = performance.now();
       try {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${config.gemini}`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
         });
-        const data = await res.json();
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "暫時冇回應。";
+        const ms = Math.round(performance.now() - t0);
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          const msg = data?.error?.message || `HTTP ${res.status}`;
+          replyBox.className = "ai-box err";
+          replyBox.textContent = `Gemini 錯誤 (${res.status})：${msg}`;
+          recordDiag("Gemini", false, `${ms}ms · ${msg}`);
+          showErrorBanner("Gemini 回應錯誤", msg);
+          return;
+        }
+
+        const cand = data?.candidates?.[0];
+        const reply = cand?.content?.parts?.[0]?.text;
+        if (!reply) {
+          const reason = cand?.finishReason || "empty_candidates";
+          replyBox.className = "ai-box err";
+          replyBox.textContent = `冇文字回應（finishReason: ${reason}）`;
+          recordDiag("Gemini", false, `${ms}ms · finishReason=${reason}`);
+          return;
+        }
+
         const match = reply.match(/\[FANTASTICAL:(.+?)\]/);
         replyBox.textContent = reply.replace(/\[FANTASTICAL:(.+?)\]/, "").trim();
-        if (match) actionsEl.innerHTML = `<a class="btn btn-fantastical" href="x-fantastical3://parse?sentence=${encodeURIComponent(match[1].trim())}&add=1">📅 一鍵加落 Fantastical：${match[1].trim()}</a>`;
-        document.getElementById("aiInput").value = ""; addXp(10);
-      } catch (e) { replyBox.textContent = "Gemini 連線出錯，請檢查 API Key。"; }
+        if (match) {
+          actionsEl.innerHTML = `<a class="btn btn-fantastical" href="x-fantastical3://parse?sentence=${encodeURIComponent(match[1].trim())}&add=1">📅 一鍵加落 Fantastical：${match[1].trim()}</a>`;
+        }
+        recordDiag("Gemini", true, `${ms}ms · 回應正常`);
+        document.getElementById("aiInput").value = "";
+        addXp(10);
+      } catch (e) {
+        replyBox.className = "ai-box err";
+        replyBox.textContent = `Gemini 連線例外：${e.message}`;
+        recordDiag("Gemini", false, e.message);
+        showErrorBanner("Gemini 連線失敗", e.message);
+      } finally {
+        btn.disabled = false;
+      }
     };
 
     window.sendToDayOne = function() {
@@ -414,26 +733,45 @@ async function fetchTodoist() {
       config.gemini = document.getElementById("cfgGemini").value.trim();
       config.ics = document.getElementById("cfgIcs").value.trim();
       localStorage.setItem("ql_config", JSON.stringify(config));
-      showToast("設定已儲存，重新連線中..."); initFirebase(); fetchTodoist();
+      clearErrorBanner();
+      showToast("設定已儲存，重新連線中...");
+      initFirebase();
+      fetchTodoist(false);
     };
 
-    window.saveMemory = function() { state.memory = document.getElementById("memoryText").value.trim(); saveState(); showToast("長期記憶已更新"); };
+    window.saveMemory = function() {
+      state.memory = document.getElementById("memoryText").value.trim();
+      saveState();
+      showToast("長期記憶已更新");
+    };
+
     window.switchTab = function(name, btn) {
       document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-      document.getElementById(`page-${name}`).classList.add("active"); btn.classList.add("active");
+      document.getElementById(`page-${name}`).classList.add("active");
+      btn.classList.add("active");
     };
 
     const params = new URLSearchParams(window.location.search);
-    if (params.get("action") === "gym_done") { state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: "Bevel/Health 自動回報：完成 Gym 訓練" }); addXp(50, "STR"); showToast("🏋️ Gym 已自動入數！+50 XP"); }
-    else if (params.get("action") === "dog_done") { state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: "探完父母屋企隻狗散步" }); addXp(40, "CHA"); showToast("🐶 探狗已自動入數！+40 XP"); }
+    if (params.get("action") === "gym_done") {
+      state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: "Bevel/Health 自動回報：完成 Gym 訓練" });
+      addXp(50, "STR");
+      showToast("🏋️ Gym 已自動入數！+50 XP");
+    } else if (params.get("action") === "dog_done") {
+      state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: "探完父母屋企隻狗散步" });
+      addXp(40, "CHA");
+      showToast("🐶 探狗已自動入數！+40 XP");
+    }
 
     document.getElementById("cfgFirebase").value = config.firebase || "";
     document.getElementById("cfgTodoist").value = config.todoist || "";
     document.getElementById("cfgGemini").value = config.gemini || "";
     document.getElementById("cfgIcs").value = config.ics || "";
 
-    renderAll(); initFirebase(); fetchTodoist();
+    renderAll();
+    renderDiag();
+    initFirebase();
+    fetchTodoist(false);
   </script>
 </body>
 </html>
