@@ -280,34 +280,69 @@
       saveState();
     }
 
-    async function fetchTodoist() {
-      if (!config.todoist) {
+async function fetchTodoist() {
+      const token = (config.todoist || "").trim();
+      if (!token) {
         todoistTasks = [
           { id: "demo1", content: "去 Gym 操背 / 帶氧 (STR)", due: { date: new Date().toISOString().slice(0, 10) } },
           { id: "demo2", content: "洗衫同準備聽日返工飯盒 (VIT)", due: { date: new Date().toISOString().slice(0, 10) } },
           { id: "demo3", content: "約週末返父母屋企探狗散步 (CHA)", due: { date: "2026-12-20" } }
         ];
-        renderTasks(); return;
+        renderTasks();
+        return;
       }
       try {
-        const res = await fetch("https://api.todoist.com/rest/v2/tasks", { headers: { Authorization: `Bearer ${config.todoist}` } });
-        if (!res.ok) throw new Error("Todoist API failed");
-        todoistTasks = await res.json(); renderTasks();
-      } catch (e) { showToast("Todoist 讀取失敗，請檢查 Token"); }
+        const res = await fetch("https://api.todoist.com/api/v1/tasks", {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => "");
+          throw new Error(`Todoist ${res.status}: ${errText}`);
+        }
+        const data = await res.json();
+        todoistTasks = Array.isArray(data) ? data : (data.results || []);
+        renderTasks();
+      } catch (e) {
+        console.error(e);
+        showToast(`Todoist 讀取失敗：${e.message || "請檢查 Token"}`);
+      }
     }
 
     window.completeTask = async function(id, title) {
-      if (config.todoist && !String(id).startsWith("demo")) await fetch(`https://api.todoist.com/rest/v2/tasks/${id}/close`, { method: "POST", headers: { Authorization: `Bearer ${config.todoist}` } });
+      const token = (config.todoist || "").trim();
+      if (token && !String(id).startsWith("demo")) {
+        const res = await fetch(`https://api.todoist.com/api/v1/tasks/${id}/close`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast(`完成同步失敗 (${res.status})`);
+          return;
+        }
+      }
       todoistTasks = todoistTasks.filter(t => String(t.id) !== String(id));
       const statKey = /gym|波|跑|運動|STR/i.test(title) ? "STR" : /狗|朋友|食飯|CHA/i.test(title) ? "CHA" : /洗衫|飯盒|屋企|VIT/i.test(title) ? "VIT" : "INT";
       state.logs.unshift({ time: new Date().toLocaleString("zh-HK"), text: `完成任務：${title}` });
-      addXp(30, statKey); showToast(`完成！+30 XP (${statKey})`); renderTasks();
+      addXp(30, statKey);
+      showToast(`完成！+30 XP (${statKey})`);
+      renderTasks();
     };
 
     window.deleteTodoistTask = async function(id) {
-      if (config.todoist && !String(id).startsWith("demo")) await fetch(`https://api.todoist.com/rest/v2/tasks/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${config.todoist}` } });
+      const token = (config.todoist || "").trim();
+      if (token && !String(id).startsWith("demo")) {
+        const res = await fetch(`https://api.todoist.com/api/v1/tasks/${id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast(`刪除同步失敗 (${res.status})`);
+          return;
+        }
+      }
       todoistTasks = todoistTasks.filter(t => String(t.id) !== String(id));
-      renderTasks(); showToast("已刪除任務");
+      renderTasks();
+      showToast("已刪除任務");
     };
 
     function renderTasks() {
