@@ -1,0 +1,72 @@
+/* QuestLog Tactical Dark RPG HUD · Design System Tokens */
+
+:root {
+  /* Core Tactical Surfaces */
+  --bg-canvas: #090c11;
+  --bg-surface: #11161f;
+  --bg-surface-2: #171e2a;
+  --bg-surface-3: #1e2736;
+  --bg-glass: rgba(13, 17, 24, 0.86);
+
+  /* Crisp Neutral Borders & Hairlines */
+  --border-subtle: rgba(226, 232, 240, 0.08);
+  --border-default: rgba(226, 232, 240, 0.14);
+  --border-strong: rgba(226, 232, 240, 0.24);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+
+  /* Typography Ink */
+  --text-primary: #f1f5f9;
+  --text-secondary: #9aa7b8;
+  --text-tertiary: #66758a;
+  --text-inverse: #070a0f;
+
+  /* Tactical Accents (Ice Cyan + Burnished RPG Gold) */
+  --accent: #38bdf8;
+  --accent-dim: rgba(56, 189, 248, 0.14);
+  --accent-mid: rgba(56, 189, 248, 0.3);
+  --gold: #eab308;
+  --gold-bright: #facc15;
+  --gold-dim: rgba(234, 179, 8, 0.15);
+
+  /* Semantic Status */
+  --ok: #34d399;
+  --ok-dim: rgba(52, 211, 153, 0.14);
+  --warn: #f59e0b;
+  --warn-dim: rgba(245, 158, 11, 0.15);
+  --err: #f87171;
+  --err-strong: #ef4444;
+  --err-dim: rgba(239, 68, 68, 0.16);
+
+  /* Four RPG Attribute Colors (Balanced, non-neon, no purple-on-dark) */
+  --stat-str: #e05a5a;
+  --stat-str-dim: rgba(224, 90, 90, 0.15);
+  --stat-int: #38bdf8;
+  --stat-int-dim: rgba(56, 189, 248, 0.15);
+  --stat-vit: #34d399;
+  --stat-vit-dim: rgba(52, 211, 153, 0.15);
+  --stat-cha: #f0b429;
+  --stat-cha-dim: rgba(240, 180, 41, 0.15);
+
+  /* Rank Badges */
+  --rank-s: #facc15;
+  --rank-a: #f97316;
+  --rank-b: #38bdf8;
+  --rank-c: #34d399;
+  --rank-d: #94a3b8;
+
+  /* Spacing & Radii */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  /* Typography Families */
+  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", "Noto Sans TC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 140ms;
+  --t-base: 220ms;
+}
