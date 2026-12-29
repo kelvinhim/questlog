@@ -1,72 +1,95 @@
-/* QuestLog Tactical Dark RPG HUD · Design System Tokens */
+/* QuestLog 8-Bit Pixel RPG HUD · Design System Tokens */
 
 :root {
-  /* Core Tactical Surfaces */
-  --bg-canvas: #090c11;
-  --bg-surface: #11161f;
-  --bg-surface-2: #171e2a;
-  --bg-surface-3: #1e2736;
-  --bg-glass: rgba(13, 17, 24, 0.86);
+  /* Retro Dark RPG Cartridge Palette (Deep Obsidian Navy + Crisp Stepped Pixel Frames) */
+  --bg-canvas: #0c1018;
+  --bg-surface: #141b28;
+  --bg-surface-2: #1b2436;
+  --bg-surface-3: #243047;
+  --bg-inset: #0a0e15;
+  --bg-glass: rgba(12, 16, 24, 0.96);
 
-  /* Crisp Neutral Borders & Hairlines */
-  --border-subtle: rgba(226, 232, 240, 0.08);
-  --border-default: rgba(226, 232, 240, 0.14);
-  --border-strong: rgba(226, 232, 240, 0.24);
-  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  /* Crisp 8-Bit Pixel Border Colors */
+  --px-border-outer: #05070b;
+  --px-border-mid: #32425e;
+  --px-border-bright: #4d648d;
+  --px-border-gold: #c99220;
+  --px-border-cyan: #2a8fb8;
+  --px-border-err: #b83b44;
 
   /* Typography Ink */
-  --text-primary: #f1f5f9;
-  --text-secondary: #9aa7b8;
-  --text-tertiary: #66758a;
-  --text-inverse: #070a0f;
+  --text-primary: #eef4ff;
+  --text-secondary: #a2b4cf;
+  --text-tertiary: #6d7f9c;
+  --text-inverse: #0a0e15;
 
-  /* Tactical Accents (Ice Cyan + Burnished RPG Gold) */
-  --accent: #38bdf8;
-  --accent-dim: rgba(56, 189, 248, 0.14);
-  --accent-mid: rgba(56, 189, 248, 0.3);
-  --gold: #eab308;
-  --gold-bright: #facc15;
-  --gold-dim: rgba(234, 179, 8, 0.15);
+  /* 8-Bit Semantic Accents (Ice Cyan + Burnished Gold + Emerald + Crimson, no purple-on-dark) */
+  --accent: #38d9ff;
+  --accent-dark: #106d96;
+  --accent-dim: rgba(56, 217, 255, 0.14);
 
-  /* Semantic Status */
-  --ok: #34d399;
-  --ok-dim: rgba(52, 211, 153, 0.14);
-  --warn: #f59e0b;
-  --warn-dim: rgba(245, 158, 11, 0.15);
-  --err: #f87171;
-  --err-strong: #ef4444;
-  --err-dim: rgba(239, 68, 68, 0.16);
+  --gold: #f5b935;
+  --gold-bright: #ffe066;
+  --gold-dark: #94620a;
+  --gold-dim: rgba(245, 185, 53, 0.16);
 
-  /* Four RPG Attribute Colors (Balanced, non-neon, no purple-on-dark) */
-  --stat-str: #e05a5a;
-  --stat-str-dim: rgba(224, 90, 90, 0.15);
-  --stat-int: #38bdf8;
-  --stat-int-dim: rgba(56, 189, 248, 0.15);
-  --stat-vit: #34d399;
-  --stat-vit-dim: rgba(52, 211, 153, 0.15);
-  --stat-cha: #f0b429;
-  --stat-cha-dim: rgba(240, 180, 41, 0.15);
+  --ok: #38e296;
+  --ok-dark: #13784a;
+  --ok-dim: rgba(56, 226, 150, 0.15);
 
-  /* Rank Badges */
-  --rank-s: #facc15;
-  --rank-a: #f97316;
-  --rank-b: #38bdf8;
-  --rank-c: #34d399;
-  --rank-d: #94a3b8;
+  --warn: #ffa938;
+  --warn-dim: rgba(255, 169, 56, 0.16);
 
-  /* Spacing & Radii */
-  --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-pill: 999px;
+  --err: #ff6b6b;
+  --err-strong: #e03e4b;
+  --err-dim: rgba(224, 62, 75, 0.18);
 
-  /* Typography Families */
-  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", "Noto Sans TC", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Four RPG Attribute Colors */
+  --stat-str: #ff6b6b;
+  --stat-str-dim: rgba(255, 107, 107, 0.16);
+  --stat-int: #38d9ff;
+  --stat-int-dim: rgba(56, 217, 255, 0.16);
+  --stat-vit: #38e296;
+  --stat-vit-dim: rgba(56, 226, 150, 0.16);
+  --stat-cha: #ffd152;
+  --stat-cha-dim: rgba(255, 209, 82, 0.16);
 
-  /* Motion */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --t-fast: 140ms;
-  --t-base: 220ms;
+  /* Rank Palette */
+  --rank-s: #ffe066;
+  --rank-a: #ff9238;
+  --rank-b: #38d9ff;
+  --rank-c: #38e296;
+  --rank-d: #9db0cc;
+
+  /* Sharp 8-Bit Radii (Pure Pixel Edges) */
+  --radius-px: 2px;
+
+  /* Pixel & CJK Legible Typography Stack */
+  --font-pixel: "Press Start 2P", "Silkscreen", monospace;
+  --font-sans: "DotGothic16", "PingFang HK", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
+  --font-mono: "Silkscreen", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Pixel Box Shadow Recipes */
+  --px-frame:
+    0 0 0 2px var(--px-border-mid),
+    0 0 0 4px var(--px-border-outer),
+    inset 0 2px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+  --px-frame-gold:
+    0 0 0 2px var(--px-border-gold),
+    0 0 0 4px var(--px-border-outer),
+    inset 0 2px 0 rgba(255, 224, 102, 0.18),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.5);
+  --px-frame-cyan:
+    0 0 0 2px var(--px-border-cyan),
+    0 0 0 4px var(--px-border-outer),
+    inset 0 2px 0 rgba(56, 217, 255, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.5);
+  --px-frame-err:
+    0 0 0 2px var(--px-border-err),
+    0 0 0 4px var(--px-border-outer),
+    inset 0 2px 0 rgba(255, 107, 107, 0.15);
+
+  --t-fast: 110ms;
 }

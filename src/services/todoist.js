@@ -1,7 +1,7 @@
 /**
  * Todoist Unified API v1 Service (https://api.todoist.com/api/v1/*).
- * Never calls deprecated /rest/v2/ endpoints.
- * Supports cursor pagination, projects/sections/labels metadata, close, reschedule, delete & optional proxy URL.
+ * Strict safety guard: automatically excludes and write-protects shared workspaces
+ * and excluded projects (e.g. EMTMENA / MENA / Team Setup Guide) so QuestLog ONLY operates on personal projects.
  */
 
 import { apiRequest, recordDiag, setServiceHealth } from "./diagnostics.js";
@@ -9,6 +9,9 @@ import { getHKDateStr } from "../utils/date.js";
 
 const DEFAULT_BASE_URL = "https://api.todoist.com/api/v1";
 const MAX_PAGES = 8;
+
+// Runtime write-protection registry populated on sync
+let protectedTaskIds = new Set();
 
 function getBaseUrl(config) {
   const custom = (config?.todoistProxyUrl || "").trim().replace(/\/+$/, "");
@@ -27,7 +30,59 @@ function buildHeaders(config, includeJson = false) {
   return headers;
 }
 
-/** Fetches all pages of a Todoist v1 paginated list endpoint */
+function parseExcludedProjectPatterns(config) {
+  const raw =
+    config?.excludedProjects !== undefined
+      ? String(config.excludedProjects)
+      : "EMTMENA, MENA, Team Setup Guide";
+  const list = raw
+    .split(/[,，\n]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  // Always protect EMTMENA by hard default
+  if (!list.includes("emtmena")) list.push("emtmena");
+  return list;
+}
+
+/** Identifies shared / workspace / excluded projects (including nested child projects) */
+function computeExcludedProjectIds(projects, config) {
+  const excludeShared = config?.excludeSharedProjects !== false;
+  const patterns = parseExcludedProjectPatterns(config);
+  const excludedIds = new Set();
+  const excludedNames = [];
+
+  for (const p of projects) {
+    const nameLower = String(p.name || "").toLowerCase();
+    const matchesName = patterns.some((pat) => nameLower.includes(pat));
+    const isSharedOrWorkspace = excludeShared && (Boolean(p.is_shared) || Boolean(p.workspace_id));
+    if (matchesName || isSharedOrWorkspace) {
+      excludedIds.add(String(p.id));
+      excludedNames.push(p.name);
+    }
+  }
+
+  // Cascade to child sub-projects of any excluded project
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const p of projects) {
+      if (p.parent_id && excludedIds.has(String(p.parent_id)) && !excludedIds.has(String(p.id))) {
+        excludedIds.add(String(p.id));
+        excludedNames.push(p.name);
+        changed = true;
+      }
+    }
+  }
+
+  return { excludedIds, excludedNames };
+}
+
+function assertNotProtected(taskId) {
+  if (protectedTaskIds.has(String(taskId))) {
+    throw new Error("安全保護攔截：此任務屬於已排除或共享專案（如 EMTMENA），QuestLog 禁止修改。");
+  }
+}
+
 async function fetchPaginated(endpoint, operation, config) {
   const baseUrl = getBaseUrl(config);
   const all = [];
@@ -62,13 +117,14 @@ async function fetchPaginated(endpoint, operation, config) {
 }
 
 /**
- * Loads tasks + projects + sections + labels in parallel for rich RPG structuring.
+ * Loads personal tasks + projects + sections + labels, strictly filtering out EMTMENA & shared projects.
  */
 export async function syncTodoistWorkspace(config) {
   const token = (config?.todoist || "").trim();
   const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());
   if (!token && !hasProxy) {
-    setServiceHealth("todoist", "idle", "未填 Token（使用示範任務）");
+    protectedTaskIds = new Set();
+    setServiceHealth("todoist", "idle", "未填 Token（示範任務）");
     return null;
   }
 
@@ -80,25 +136,51 @@ export async function syncTodoistWorkspace(config) {
       fetchPaginated("/labels", "Fetch Labels", config).catch(() => ({ items: [], ms: 0 })),
     ]);
 
-    const projectsMap = Object.fromEntries(projectsRes.items.map((p) => [String(p.id), p]));
-    const sectionsMap = Object.fromEntries(sectionsRes.items.map((s) => [String(s.id), s]));
+    const { excludedIds, excludedNames } = computeExcludedProjectIds(projectsRes.items, config);
+
+    const personalProjects = projectsRes.items.filter((p) => !excludedIds.has(String(p.id)));
+    const personalSections = sectionsRes.items.filter((s) => !excludedIds.has(String(s.project_id)));
+
+    const nextProtected = new Set();
+    const personalTasks = [];
+    for (const t of tasksRes.items) {
+      if (excludedIds.has(String(t.project_id))) {
+        nextProtected.add(String(t.id));
+      } else {
+        personalTasks.push(t);
+      }
+    }
+    protectedTaskIds = nextProtected;
+
+    const projectsMap = Object.fromEntries(personalProjects.map((p) => [String(p.id), p]));
+    const sectionsMap = Object.fromEntries(personalSections.map((s) => [String(s.id), s]));
+
+    const shieldNote = nextProtected.size
+      ? `（已自動保護跳過 ${nextProtected.size} 項共享/排除任務）`
+      : "";
 
     recordDiag({
       source: "Todoist v1 · Sync",
       ok: true,
       statusCode: 200,
       ms: tasksRes.ms,
-      summary: `已同步 ${tasksRes.items.length} 項任務 · ${projectsRes.items.length} 專案 · ${sectionsRes.items.length} 分區 · ${labelsRes.items.length} 標籤`,
+      summary: `已同步 ${personalTasks.length} 項個人任務 · ${personalProjects.length} 個人專案${shieldNote}`,
     });
-    setServiceHealth("todoist", "ok", `${tasksRes.items.length} 項任務 · ${tasksRes.ms}ms`);
+    setServiceHealth(
+      "todoist",
+      "ok",
+      `${personalTasks.length} 個人任務 · 保護 ${nextProtected.size} 共享`
+    );
 
     return {
-      tasks: tasksRes.items,
-      projects: projectsRes.items,
+      tasks: personalTasks,
+      projects: personalProjects,
       projectsMap,
-      sections: sectionsRes.items,
+      sections: personalSections,
       sectionsMap,
       labels: labelsRes.items,
+      protectedTaskCount: nextProtected.size,
+      protectedProjectNames: excludedNames,
     };
   } catch (err) {
     setServiceHealth("todoist", "err", err.message);
@@ -107,6 +189,7 @@ export async function syncTodoistWorkspace(config) {
 }
 
 export async function closeTodoistTask(taskId, config) {
+  assertNotProtected(taskId);
   const token = (config?.todoist || "").trim();
   const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());
   if ((!token && !hasProxy) || String(taskId).startsWith("demo")) {
@@ -127,12 +210,13 @@ export async function closeTodoistTask(taskId, config) {
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `任務 #${String(taskId).slice(-6)} 已標記完成`,
+    summary: `個人任務 #${String(taskId).slice(-6)} 已完成`,
   });
   return res;
 }
 
 export async function deleteTodoistTaskRemote(taskId, config) {
+  assertNotProtected(taskId);
   const token = (config?.todoist || "").trim();
   const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());
   if ((!token && !hasProxy) || String(taskId).startsWith("demo")) {
@@ -153,12 +237,13 @@ export async function deleteTodoistTaskRemote(taskId, config) {
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `任務 #${String(taskId).slice(-6)} 已永久刪除`,
+    summary: `個人任務 #${String(taskId).slice(-6)} 已刪除`,
   });
   return res;
 }
 
 export async function rescheduleTodoistTaskToToday(taskId, config) {
+  assertNotProtected(taskId);
   const token = (config?.todoist || "").trim();
   const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());
   const todayStr = getHKDateStr();
@@ -183,7 +268,7 @@ export async function rescheduleTodoistTaskToToday(taskId, config) {
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `任務已改期至今日 (${todayStr})`,
+    summary: `個人任務已改期至今日 (${todayStr})`,
   });
   return res.data;
 }
@@ -212,7 +297,7 @@ export async function createTodoistTask(payload, config) {
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `已建立任務：${payload.content}`,
+    summary: `已建立個人任務：${payload.content}`,
   });
   return res.data;
 }
@@ -231,13 +316,16 @@ export async function testTodoistConnection(config) {
     options: { method: "GET", headers: buildHeaders(config) },
   });
   const list = Array.isArray(res.data) ? res.data : (res.data?.results || []);
+  const { excludedIds } = computeExcludedProjectIds(list, config);
+  const personalCount = list.length - excludedIds.size;
+
   recordDiag({
     source: "Todoist v1 · Test",
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `連線正常，讀取到 ${list.length} 個專案`,
+    summary: `連線正常：${personalCount} 個個人專案（自動排除 ${excludedIds.size} 個共享專案）`,
   });
   setServiceHealth("todoist", "ok", `測試成功 · ${res.ms}ms`);
-  return { count: list.length, ms: res.ms };
+  return { count: personalCount, excluded: excludedIds.size, ms: res.ms };
 }

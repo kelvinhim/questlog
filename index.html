@@ -3,16 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>QuestLog · Tactical RPG Life OS</title>
-  <meta name="description" content="QuestLog 個人戰術 RPG 生活作業系統：跨裝置 Todoist 任務分層、輕量 AI 動態 XP 評級、行動力系統與四大屬性追蹤。" />
-  <meta name="theme-color" content="#090c11" />
+  <title>QuestLog · 8-Bit RPG Life OS</title>
+  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、輕量 AI 動態評級、結構化長期記憶庫與定時戰報覆盤。" />
+  <meta name="theme-color" content="#0c1018" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="QuestLog" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23101722'/%3E%3Cpath d='M32 10L14 19v13c0 12.6 8.2 23.4 18 26 9.8-2.6 18-13.4 18-26V19L32 10z' fill='none' stroke='%2338bdf8' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M25 31l7-7 7 7-7 9-7-9z' fill='%23eab308'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon-180.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+TC:wght@400;500;700&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./src/styles/tokens.css" />
   <link rel="stylesheet" href="./src/styles/app.css" />
 </head>
@@ -20,22 +22,22 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <main class="app-shell">
-    <!-- Top Tactical Bar -->
+    <!-- Top 8-Bit Bar -->
     <header class="topbar">
       <div class="brand">
         <div id="brandMark" class="brand-mark"></div>
         <div class="brand-text">
-          <h1>QuestLog</h1>
-          <div class="brand-sub">RPG Life OS</div>
+          <h1>QUESTLOG</h1>
+          <div class="brand-sub">8-BIT RPG LIFE OS</div>
         </div>
       </div>
       <div class="topbar-actions">
         <span id="syncBadge" class="status-chip"><span class="status-dot"></span><span>本機模式</span></span>
-        <button id="authBtn" type="button" class="btn-pill" data-action="auth-toggle">Google 登入</button>
+        <button id="authBtn" type="button" class="btn-pill" data-action="auth-toggle">登入</button>
       </div>
     </header>
 
-    <!-- Persistent Visible Error Banner (Never Silent Fail) -->
+    <!-- Persistent Visible Error Banner -->
     <section id="errorBanner" class="error-banner" role="alert">
       <div class="error-banner-top">
         <div class="error-banner-title">
@@ -50,16 +52,28 @@
       <div id="errorBannerDetail" class="error-banner-detail"></div>
     </section>
 
+    <!-- Scheduled Gemini AI Overview Alert Banner -->
+    <section id="aiScheduleBanner" class="ai-schedule-banner" role="region" aria-label="定時 AI 覆盤提醒">
+      <div class="ai-schedule-top">
+        <div class="ai-schedule-title">
+          <span id="aiScheduleIcon"></span>
+          <span id="aiScheduleBannerTitle">定時 AI 戰況覆盤時間</span>
+        </div>
+        <button type="button" class="btn-micro" data-action="dismiss-schedule-banner">稍後</button>
+      </div>
+      <div id="aiScheduleBannerDesc" class="ai-schedule-desc"></div>
+      <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
+    </section>
+
     <!-- PAGE 1: QUEST BOARD -->
     <section id="page-today" class="page active" aria-label="任務作戰板">
-      <!-- Hero Character HUD -->
       <section id="hudCard" class="panel hud-panel" aria-label="角色狀態欄"></section>
 
-      <!-- Quest Board Header -->
       <div class="board-header">
         <div class="board-title-wrap">
           <h2 class="board-title">作戰委託板</h2>
-          <span id="demoModeTag" class="demo-tag" style="display:none;">示範資料</span>
+          <span id="demoModeTag" class="demo-tag" style="display:none;">DEMO</span>
+          <span id="shieldModeTag" class="shield-tag" style="display:none;"></span>
         </div>
         <div class="board-actions">
           <button id="aiReviewBtn" type="button" class="btn btn-secondary btn-sm" data-action="ai-review-tasks">AI 評級</button>
@@ -67,10 +81,8 @@
         </div>
       </div>
 
-      <!-- 4 Smart Sub-tabs -->
       <div id="questSubtabs" class="subtabs" role="tablist" aria-label="任務分層"></div>
 
-      <!-- Search + Attribute & Quest Type Filters -->
       <div class="filter-bar">
         <div class="search-wrap">
           <span id="searchIconSlot"></span>
@@ -90,17 +102,16 @@
         </div>
       </div>
 
-      <!-- Dynamic Quest Groups Container -->
       <div id="questBoard"></div>
 
-      <!-- Tactical AI Commander -->
+      <!-- 8-Bit AI Commander Dialogue Box -->
       <section class="panel" style="margin-top:16px;" aria-label="AI 戰術指揮官">
         <div class="panel-head">
-          <h3 class="panel-title"><span id="commanderTitleIcon"></span>Typeless / Gemini 指揮官</h3>
-          <span class="field-hint">支援自動生成 Fantastical 日程與 Todoist 任務</span>
+          <h3 class="panel-title"><span id="commanderTitleIcon"></span>GEMINI 指揮官終端</h3>
+          <span class="field-hint">支援 Fantastical / Todoist / 學習新記憶</span>
         </div>
-        <textarea id="aiInput" placeholder="直接用 Typeless 語音輸入今日做咗咩、想加咩任務，或者約人食飯要排入 Fantastical..."></textarea>
-        <div class="btn-row" style="margin-top:8px;">
+        <textarea id="aiInput" placeholder="直接用 Typeless 語音講今日做咗咩、身體狀態、新習慣，或者想約人食飯加落 Fantastical..."></textarea>
+        <div class="btn-row" style="margin-top:10px;">
           <button id="geminiSendBtn" type="button" class="btn btn-primary" data-action="send-commander">發送給指揮官</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="log-quick">只記日誌</button>
         </div>
@@ -114,7 +125,7 @@
       <section class="panel">
         <div class="panel-head">
           <h2 class="panel-title">四大屬性與保鮮期衰減</h2>
-          <span class="field-hint">超出保鮮期每日有效值 -3</span>
+          <span class="field-hint">超期每日 -3</span>
         </div>
         <div id="statsList"></div>
       </section>
@@ -130,7 +141,7 @@
         <div class="panel-head">
           <h2 class="panel-title">核心節奏守則</h2>
         </div>
-        <div style="font-size:13px; color:var(--text-secondary); line-height:1.85;">
+        <div style="font-size:13px; color:var(--text-secondary); line-height:1.9;">
           <div><span class="stat-pill stat-STR">STR</span> 每週 3–5 次 Gym、踢波、打網球（保鮮期 3 日，留意肩關節）</div>
           <div><span class="stat-pill stat-INT">INT</span> 工作推進、閱讀《伊利亞德》、新工具研究（保鮮期 2 日）</div>
           <div><span class="stat-pill stat-VIT">VIT</span> 洗衫、煮飯帶飯、執屋與日用品補貨（保鮮期 4 日）</div>
@@ -139,11 +150,19 @@
       </section>
     </section>
 
-    <!-- PAGE 3: JOURNAL & AUDIT -->
-    <section id="page-log" class="page" aria-label="戰報日誌">
-      <section class="panel" style="border-color:rgba(56,189,248,0.28);">
+    <!-- PAGE 3: JOURNAL, AI BRIEFINGS & AUDIT -->
+    <section id="page-log" class="page" aria-label="戰報日誌與 AI 覆盤">
+      <section class="panel" style="box-shadow:var(--px-frame-gold);">
         <div class="panel-head">
-          <h2 class="panel-title">Day One 每日戰報結算</h2>
+          <h2 class="panel-title">GEMINI AI 戰況覆盤與記憶提煉</h2>
+          <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
+        </div>
+        <div id="aiBriefingsList"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">DAY ONE 每日戰報結算</h2>
         </div>
         <p id="dayOnePreview" style="font-size:13.5px; color:var(--text-secondary); white-space:pre-wrap; margin:0 0 12px;"></p>
         <button id="dayOneBtn" type="button" class="btn btn-primary" data-action="send-dayone">一鍵送去 Day One</button>
@@ -158,20 +177,120 @@
 
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">過期債務快速清理</h2>
+          <h2 class="panel-title">個人過期債務快速清理</h2>
         </div>
         <div id="overdueAuditList"></div>
       </section>
     </section>
 
-    <!-- PAGE 4: SYSTEM, VAULT & DIAGNOSTICS -->
-    <section id="page-settings" class="page" aria-label="系統設定與診斷">
+    <!-- PAGE 4: SYSTEM, EVOLVING MEMORY & SCHEDULE -->
+    <section id="page-settings" class="page" aria-label="系統設定、記憶庫與排程">
+      <!-- Structured Evolving Memory Codex -->
+      <section class="panel" style="box-shadow:var(--px-frame-cyan);">
+        <div class="panel-head">
+          <h2 class="panel-title">個人長期記憶庫（EVOLVING CODEX）</h2>
+          <span class="field-hint">越用越熟你</span>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="memRoutines"><span>日常作息與體力節奏</span></label>
+          <textarea id="memRoutines" style="min-height:64px;"></textarea>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="memHabits"><span>核心習慣與長期目標</span></label>
+          <textarea id="memHabits" style="min-height:80px;"></textarea>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="memPreferences"><span>個人偏好、提醒語氣與界線</span></label>
+          <textarea id="memPreferences" style="min-height:64px;"></textarea>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="memFocus"><span>本週／近期主線焦點</span></label>
+          <input id="memFocus" type="text" />
+        </div>
+
+        <button type="button" class="btn btn-primary" style="margin-bottom:14px;" data-action="save-memory-codex">儲存長期記憶結構</button>
+
+        <div class="field-label" style="margin-top:6px;">
+          <span>AI 持續學習洞察（從日常輸入同定時覆盤自動累積）</span>
+        </div>
+        <div id="memInsightsList" style="margin-bottom:10px;"></div>
+
+        <div style="display:flex; gap:8px;">
+          <input id="newInsightInput" type="text" placeholder="手動補充一條你嘅習慣規律..." />
+          <button type="button" class="btn btn-secondary btn-sm" data-action="add-manual-insight">新增</button>
+        </div>
+      </section>
+
+      <!-- Scheduled Gemini AI Intervention -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">GEMINI AI 定時覆盤排程（HKT）</h2>
+        </div>
+        <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
+          到咗以下香港時間時段打開 QuestLog，系統會自動提示（或自動執行）由 Gemini 分析今日進度、提煉新記憶，並提出個人化建議。亦可配合 iPhone「捷徑自動化」呼叫 <code>?action=ai_briefing</code> 準時觸發。
+        </p>
+
+        <label style="display:flex; align-items:center; gap:9px; font-size:13px; margin-bottom:10px; cursor:pointer;">
+          <input id="schedEnabled" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--gold-bright);" />
+          <span>啟用定時 Gemini AI 覆盤排程</span>
+        </label>
+
+        <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--text-secondary); margin-bottom:12px; cursor:pointer;">
+          <input id="schedAutoRun" type="checkbox" style="width:18px; height:18px; accent-color:var(--accent);" />
+          <span>到點打開 App 即自動執行（唔勾就彈出 8-Bit 提醒掣由你一按啟動）</span>
+        </label>
+
+        <div class="schedule-grid">
+          <div class="schedule-row">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input id="schedPreCommuteEnabled" type="checkbox" checked style="width:17px; height:17px;" />
+              <div class="schedule-row-info">
+                <div class="schedule-row-title">放工前戰術簡報</div>
+                <div class="schedule-row-sub">揀今晚返屋企 1–2 項最抵做</div>
+              </div>
+            </label>
+            <input id="schedPreCommuteTime" type="time" value="18:30" style="width:108px;" />
+          </div>
+
+          <div class="schedule-row">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input id="schedDailyEnabled" type="checkbox" checked style="width:17px; height:17px;" />
+              <div class="schedule-row-info">
+                <div class="schedule-row-title">晚間每日覆盤與記憶整理</div>
+                <div class="schedule-row-sub">分析今日戰況＋提煉新洞察</div>
+              </div>
+            </label>
+            <input id="schedDailyTime" type="time" value="21:30" style="width:108px;" />
+          </div>
+
+          <div class="schedule-row">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input id="schedWeeklyEnabled" type="checkbox" checked style="width:17px; height:17px;" />
+              <div class="schedule-row-info">
+                <div class="schedule-row-title">週日深度總結</div>
+                <div class="schedule-row-sub">重整 4 屬性與下週主線</div>
+              </div>
+            </label>
+            <input id="schedWeeklyTime" type="time" value="20:30" style="width:108px;" />
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary btn-sm" data-action="save-ai-schedule">儲存排程</button>
+          <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
+        </div>
+      </section>
+
       <!-- Live Diagnostics Console -->
       <section class="panel">
         <div class="panel-head">
           <h2 class="panel-title">連線健康與 API 診斷中心</h2>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn-micro" data-action="copy-diag">複製報告</button>
+            <button type="button" class="btn-micro" data-action="copy-diag">複製</button>
             <button type="button" class="btn-micro" data-action="clear-diag">清空</button>
           </div>
         </div>
@@ -186,13 +305,13 @@
       <!-- Google Account -->
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">Google 帳號與 Firestore 同步</h2>
+          <h2 class="panel-title">GOOGLE 帳號與雲端同步</h2>
         </div>
         <div id="accountInfo" style="font-size:13px; color:var(--text-secondary); margin-bottom:10px;"></div>
         <button id="settingsAuthBtn" type="button" class="btn btn-secondary" data-action="auth-toggle">使用 Google 帳號登入</button>
       </section>
 
-      <!-- Encrypted Cloud Vault (Better than hardcoded keys, zero Cloudflare Worker overhead) -->
+      <!-- Encrypted Cloud Vault -->
       <section class="panel">
         <div class="panel-head">
           <h2 class="panel-title">加密個人密鑰保險庫（AES-256-GCM）</h2>
@@ -201,27 +320,27 @@
         <div class="field">
           <label class="field-label" for="vaultPassphrase">
             <span>保險庫密碼</span>
-            <span class="field-hint">只喺本機加解密，唔會傳送明文</span>
+            <span class="field-hint">僅於本機加解密</span>
           </label>
           <input id="vaultPassphrase" type="password" placeholder="輸入自訂保險庫密碼（至少 4 位）" autocomplete="off" />
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-gold btn-sm" data-action="vault-upload">加密上傳至雲端</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="vault-unlock">從雲端解鎖同步</button>
+          <button type="button" class="btn btn-gold btn-sm" data-action="vault-upload">加密上傳雲端</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="vault-unlock">從雲端解鎖</button>
         </div>
       </section>
 
-      <!-- API Keys & Gameplay Settings -->
+      <!-- API Keys, EMTMENA Guard & Gameplay Settings -->
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">API 密鑰與遊戲化設定</h2>
-          <button type="button" class="btn-micro" data-action="clear-local-keys">清除本機 Keys</button>
+          <h2 class="panel-title">API 密鑰、共享專案保護與遊戲化</h2>
+          <button type="button" class="btn-micro" data-action="clear-local-keys">清本機 Keys</button>
         </div>
 
         <div class="field">
           <label class="field-label" for="cfgFirebase">
             <span>Firebase Config</span>
-            <span class="field-hint">支援 JSON 或直接貼 Console 物件</span>
+            <span class="field-hint">支援 JSON 或 Console 物件</span>
           </label>
           <textarea id="cfgFirebase" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
         </div>
@@ -229,41 +348,51 @@
         <div class="field">
           <label class="field-label" for="cfgTodoist">
             <span>Todoist API Token（v1）</span>
-            <span class="field-hint">僅儲於本機或個人加密保險庫</span>
+            <span class="field-hint">僅處理個人項目</span>
           </label>
           <input id="cfgTodoist" type="password" placeholder="貼上 Todoist Developer API Token" autocomplete="off" />
+        </div>
+
+        <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--ok); margin-bottom:10px; cursor:pointer;">
+          <input id="cfgExcludeShared" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--ok);" />
+          <span>自動保護並排除所有共享／團隊工作區專案（絕不改動 EMTMENA / MENA）</span>
+        </label>
+
+        <div class="field">
+          <label class="field-label" for="cfgExcludedProjects">
+            <span>額外排除專案名稱（逗號分隔）</span>
+          </label>
+          <input id="cfgExcludedProjects" type="text" value="EMTMENA, MENA, Team Setup Guide" />
         </div>
 
         <div class="field">
           <label class="field-label" for="cfgGemini">
             <span>Gemini API Key</span>
-            <span class="field-hint">用於輕量 AI 動態評級與指揮官</span>
+            <span class="field-hint">用於輕量 AI 評級、指揮官與定時覆盤</span>
           </label>
           <input id="cfgGemini" type="password" placeholder="貼上 Google AI Studio API Key" autocomplete="off" />
         </div>
 
         <div class="field">
-          <label class="field-label" for="cfgGeminiModel">
-            <span>輕量 AI 評級模型</span>
-          </label>
+          <label class="field-label" for="cfgGeminiModel"><span>輕量 AI 評級模型</span></label>
           <select id="cfgGeminiModel"></select>
         </div>
 
         <div class="field">
           <label class="field-label" for="cfgMaxStamina">
             <span>每日行動力上限（Energy Pips）</span>
-            <span class="field-hint">建議 5–8，預設 6（香港時間跨日回滿）</span>
+            <span class="field-hint">預設 6（香港時間跨日回滿）</span>
           </label>
           <input id="cfgMaxStamina" type="number" min="3" max="12" value="6" />
         </div>
 
         <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--text-secondary); margin-bottom:14px; cursor:pointer;">
           <input id="cfgAutoAi" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--accent);" />
-          <span>同步 Todoist 時自動用輕量 AI 評核新任務嘅 XP 與分類（結果自動快取）</span>
+          <span>同步 Todoist 時自動用輕量 AI 評核新任務嘅 XP 與分類</span>
         </label>
 
         <details style="margin-bottom:14px;">
-          <summary style="font-size:12px; color:var(--text-tertiary); cursor:pointer; padding:4px 0;">進階：自訂 Proxy 端點（選填，如日後想駁 Cloudflare Worker / Cloud Run）</summary>
+          <summary style="font-size:12px; color:var(--text-tertiary); cursor:pointer; padding:4px 0;">進階：自訂 Proxy 端點（選填）</summary>
           <div style="margin-top:10px;">
             <div class="field">
               <label class="field-label" for="cfgTodoistProxy"><span>Todoist Proxy Base URL</span></label>
@@ -279,30 +408,22 @@
         <button type="button" class="btn btn-primary" data-action="save-settings">儲存設定並重新連線</button>
       </section>
 
-      <!-- Long-term Memory -->
-      <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">指揮官長期記憶檔（Memory）</h2>
-        </div>
-        <textarea id="memoryText" style="min-height:110px;"></textarea>
-        <button type="button" class="btn btn-secondary" style="margin-top:8px;" data-action="save-memory">儲存長期記憶</button>
-      </section>
-
       <!-- Shortcuts & Bevel Deep Links -->
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">Apple Shortcuts / Bevel 快速觸發（已防重入數）</h2>
+          <h2 class="panel-title">APPLE SHORTCUTS / BEVEL 觸發（已防重入）</h2>
         </div>
-        <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.9;">
+        <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.95;">
           <div>• 完成 Gym 訓練：<code>?action=gym_done</code></div>
           <div>• 探父母屋企狗散步：<code>?action=dog_done</code></div>
+          <div>• 定時 AI 戰況覆盤：<code>?action=ai_briefing</code></div>
           <div>• 自訂回報：<code>?action=custom&amp;title=任務名&amp;stat=VIT&amp;xp=35</code></div>
         </div>
       </section>
     </section>
   </main>
 
-  <!-- Floating Bottom Tab Bar -->
+  <!-- 8-Bit Bottom Navigation Bar -->
   <nav class="tab-bar" aria-label="主導航">
     <div class="tab-bar-inner">
       <button type="button" class="tab-btn active" data-tab="today">
@@ -332,17 +453,17 @@
         <button id="modalCloseBtn" type="button" class="btn-micro" data-action="close-category-modal" aria-label="關閉"></button>
       </div>
       <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
-        自訂無期限清單點樣自動歸類（例如：睇書、睇劇動漫、超市買餸、家居補貨、旅行準備等）。系統亦會自動保留你嘅 Todoist Project 作為獨立分類。
+        自訂無期限清單點樣自動歸類（影劇動漫、閱讀清單、超市採購、家居補貨、寫作靈感等）。系統亦會自動保留你嘅個人 Todoist Project 作為獨立分類。
       </p>
       <div id="categoryRulesList" style="margin-bottom:14px;"></div>
 
-      <form id="addCategoryForm" style="border-top:1px solid var(--border-subtle); padding-top:12px;">
+      <form id="addCategoryForm" style="border-top:2px solid var(--bg-surface-3); padding-top:12px;">
         <div class="field">
           <label class="field-label" for="newCatName"><span>新增分類名稱</span></label>
           <input id="newCatName" type="text" placeholder="例如：想睇動漫、週末買餸、旅行裝備" required />
         </div>
         <div class="field">
-          <label class="field-label" for="newCatIcon"><span>圖示風格</span></label>
+          <label class="field-label" for="newCatIcon"><span>像素圖示</span></label>
           <select id="newCatIcon"></select>
         </div>
         <div class="field">

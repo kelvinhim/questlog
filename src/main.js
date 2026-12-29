@@ -1,7 +1,9 @@
 /**
- * QuestLog v2 · Tactical Dark RPG Life OS
- * Main application controller with clean event delegation, zero inline handlers,
- * dynamic AI RPG valuation, HK timezone accuracy, encrypted key vault, and full API diagnostics.
+ * QuestLog v3 · 8-Bit Pixel RPG Life OS
+ * Main application controller:
+ * - Strict personal Todoist filtering (protects EMTMENA & shared projects)
+ * - Structured Evolving Memory Codex + Scheduled HKT Gemini AI Overview
+ * - Dynamic AI XP Valuation, HK Timezone accuracy, Encrypted Cloud Vault
  */
 
 import { organizeQuests } from "./domain/classifier.js";
@@ -15,6 +17,7 @@ import {
   persistLocalConfig,
   persistLocalState,
 } from "./domain/state.js";
+import { getDueScheduledSlot, markSlotCompleted } from "./services/aiScheduler.js";
 import {
   buildDiagnosticReportText,
   clearDiagnostics,
@@ -37,6 +40,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_OPTIONS,
   reviewTasksWithAI,
+  runScheduledOverviewAndMemoryReview,
   sendCommanderMessage,
   testGeminiConnection,
 } from "./services/gemini.js";
@@ -61,18 +65,20 @@ import {
   renderCategoryModalList,
   renderDiagnosticsPanel,
   renderLogPage,
+  renderMemoryInsightsList,
 } from "./ui/renderLogAndSettings.js";
 import { getQuickHabitById, renderStatsPage } from "./ui/renderStats.js";
 import { renderQuestBoard } from "./ui/renderTasks.js";
 import { escapeHtml, getHKDateStr, getHKDateTimeStr } from "./utils/date.js";
 
-// Application State
 let state = loadLocalState();
 let config = loadLocalConfig();
 let workspace = buildDemoWorkspace();
-let todoistStatus = "ok"; // idle | loading | ok | err
+let todoistStatus = "ok";
 let todoistError = "";
 let aiReviewing = false;
+let aiOverviewRunning = false;
+let pendingDueSlot = null;
 let toastTimer = null;
 
 const uiState = {
@@ -85,7 +91,6 @@ const uiState = {
   groupExpandAll: {},
 };
 
-// DOM References
 const $ = (id) => document.getElementById(id);
 
 function showToast(message, variant = "ok") {
@@ -97,7 +102,7 @@ function showToast(message, variant = "ok") {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.classList.remove("visible");
-  }, 3200);
+  }, 3400);
 }
 
 function showErrorBanner(title, detail) {
@@ -141,6 +146,28 @@ function findQuestById(id) {
   return null;
 }
 
+function hasGeminiConfigured() {
+  return Boolean((config.gemini || "").trim() || (config.geminiProxyUrl || "").trim());
+}
+
+function appendMemoryInsight(text, source = "AI 學習") {
+  const clean = String(text || "").trim();
+  if (!clean) return false;
+  if (!state.memoryProfile.learnedInsights) state.memoryProfile.learnedInsights = [];
+  const exists = state.memoryProfile.learnedInsights.some(
+    (i) => i.text.toLowerCase() === clean.toLowerCase()
+  );
+  if (exists) return false;
+  state.memoryProfile.learnedInsights.unshift({
+    id: `ins-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    date: getHKDateStr(),
+    source,
+    text: clean,
+  });
+  state.memoryProfile.learnedInsights = state.memoryProfile.learnedInsights.slice(0, 25);
+  return true;
+}
+
 function updateAuthUI() {
   const { initialized, user } = getFirebaseStatus();
   const authBtn = $("authBtn");
@@ -149,7 +176,7 @@ function updateAuthUI() {
   const vaultHint = $("vaultStatusBox");
 
   if (user) {
-    setSyncChip("雲端已同步", "ok");
+    setSyncChip("雲端同步", "ok");
     if (authBtn) authBtn.innerHTML = `${icon("unlock")}<span>登出</span>`;
     if (settingsAuthBtn) settingsAuthBtn.textContent = "登出 Google 帳號";
     if (accountInfo) {
@@ -157,26 +184,37 @@ function updateAuthUI() {
     }
     if (vaultHint) {
       vaultHint.innerHTML =
-        "<strong>個人加密保險庫已就緒</strong>：輸入自訂保險庫密碼即可將 Todoist / Gemini API Keys 喺本機以 AES-256-GCM 加密，同步至你專屬 Firestore，跨 MacBook／iPhone 免重複貼 Key，亦零明文寫入 GitHub。";
+        "<strong>個人加密保險庫已就緒</strong>：設定自訂密碼將 Todoist / Gemini API Keys 以 AES-256-GCM 加密同步至你專屬 Firestore，跨 MacBook／iPhone 免重複貼 Key，亦零明文寫入 GitHub。";
     }
   } else {
     setSyncChip(initialized ? "未登入" : "本機模式", initialized ? "warn" : "");
-    if (authBtn) authBtn.innerHTML = `${icon("lock")}<span>Google 登入</span>`;
+    if (authBtn) authBtn.innerHTML = `${icon("lock")}<span>登入</span>`;
     if (settingsAuthBtn) settingsAuthBtn.textContent = "使用 Google 帳號登入";
     if (accountInfo) {
       accountInfo.textContent = initialized
-        ? "已連接 Firebase，登入 Google 後即可跨裝置同步存檔同加密保險庫。"
+        ? "已連接 Firebase，登入 Google 後即可跨裝置同步存檔、記憶庫同加密保險庫。"
         : "目前為本機模式（資料只儲喺此瀏覽器）。";
     }
     if (vaultHint) {
       vaultHint.innerHTML =
-        "<strong>跨裝置加密保險庫</strong>：先設定 Firebase 並登入 Google，即可用 AES-256-GCM 加密同步 API Keys 到 MacBook 同 iPhone，無需部署 Cloudflare Worker。";
+        "<strong>跨裝置加密保險庫</strong>：先設定 Firebase 並登入 Google，即可用 AES-256-GCM 加密同步 API Keys，無需部署 Cloudflare Worker。";
     }
   }
 }
 
+function renderScheduleBanner() {
+  const banner = $("aiScheduleBanner");
+  if (!banner) return;
+  if (!pendingDueSlot || !hasGeminiConfigured()) {
+    banner.classList.remove("visible");
+    return;
+  }
+  $("aiScheduleBannerTitle").textContent = pendingDueSlot.title;
+  $("aiScheduleBannerDesc").textContent = pendingDueSlot.description;
+  banner.classList.add("visible");
+}
+
 function renderAll() {
-  // Ensure HK daily stamina reset stays fresh if tab stayed open past midnight
   const todayHK = getHKDateStr();
   if (state.lastStaminaResetDate !== todayHK) {
     state.stamina = state.maxStamina;
@@ -188,6 +226,7 @@ function renderAll() {
   const organized = getOrganizedQuests();
 
   renderHud($("hudCard"), { state, user });
+  renderScheduleBanner();
   renderQuestBoard({
     subtabsEl: $("questSubtabs"),
     boardEl: $("questBoard"),
@@ -203,6 +242,7 @@ function renderAll() {
     state,
   });
   renderLogPage({
+    aiBriefingsEl: $("aiBriefingsList"),
     dayOnePreviewEl: $("dayOnePreview"),
     logListEl: $("logList"),
     overdueAuditEl: $("overdueAuditList"),
@@ -210,24 +250,47 @@ function renderAll() {
     overdueTasks: organized.buckets.overdue,
   });
 
-  // Update AI review button state & demo badge
+  // Update AI review & overview button states
   const aiBtn = $("aiReviewBtn");
   if (aiBtn) {
     aiBtn.disabled = aiReviewing;
     aiBtn.innerHTML = aiReviewing
-      ? `${icon("refresh", "spin")}<span>評級中...</span>`
+      ? `${icon("refresh", "spin")}<span>評級中</span>`
       : `${icon("sparkles")}<span>AI 評級</span>`;
   }
+
+  document.querySelectorAll('[data-action="run-ai-overview"]').forEach((btn) => {
+    btn.disabled = aiOverviewRunning;
+    btn.innerHTML = aiOverviewRunning
+      ? `${icon("refresh", "spin")}<span>覆盤分析中...</span>`
+      : `${icon("bot")}<span>立即 AI 戰況覆盤</span>`;
+  });
+
   const demoTag = $("demoModeTag");
-  if (demoTag) {
-    demoTag.style.display = workspace.isDemo ? "inline-flex" : "none";
+  if (demoTag) demoTag.style.display = workspace.isDemo ? "inline-flex" : "none";
+
+  const shieldTag = $("shieldModeTag");
+  if (shieldTag) {
+    const protectedCount = Number(workspace.protectedTaskCount || 0);
+    if (!workspace.isDemo && protectedCount > 0) {
+      shieldTag.style.display = "inline-flex";
+      shieldTag.innerHTML = `${icon("shield")}<span>已保護 ${protectedCount} 共享</span>`;
+    } else {
+      shieldTag.style.display = "none";
+    }
   }
 
-  const memoryInput = $("memoryText");
-  if (memoryInput && document.activeElement !== memoryInput) {
-    memoryInput.value = state.memory || "";
-  }
-
+  // Sync Memory Codex fields when not actively typing
+  const mp = state.memoryProfile || {};
+  const setIfIdle = (id, val) => {
+    const el = $(id);
+    if (el && document.activeElement !== el) el.value = val || "";
+  };
+  setIfIdle("memRoutines", mp.routines);
+  setIfIdle("memHabits", mp.habitsAndGoals);
+  setIfIdle("memPreferences", mp.preferences);
+  setIfIdle("memFocus", mp.recentFocus);
+  renderMemoryInsightsList($("memInsightsList"), mp.learnedInsights || []);
   renderCategoryModalList($("categoryRulesList"), state.categoryRules || []);
 }
 
@@ -238,7 +301,7 @@ async function saveState() {
   if (user) {
     try {
       await saveMainStateToCloud(state);
-      setSyncChip("雲端已同步", "ok");
+      setSyncChip("雲端同步", "ok");
     } catch (err) {
       setSyncChip("同步失敗", "err");
       showErrorBanner("雲端存檔同步失敗", err.message);
@@ -249,7 +312,7 @@ async function saveState() {
 function grantRewards({ xp = 25, gold = 12, stat = null, staminaCost = 1, statBoost = 1, logText = "" }) {
   if (logText) {
     state.logs.unshift({ time: getHKDateTimeStr(), text: logText });
-    state.logs = state.logs.slice(0, 60);
+    state.logs = state.logs.slice(0, 80);
   }
 
   state.xp += Math.max(0, Math.round(xp));
@@ -286,7 +349,7 @@ function switchTab(tabName) {
 }
 
 // ==========================================
-// Todoist Sync & Task Actions
+// Todoist Sync & Personal Task Actions
 // ==========================================
 async function runTodoistSync({ notify = false, triggerAi = true } = {}) {
   const hasCreds = Boolean((config.todoist || "").trim() || (config.todoistProxyUrl || "").trim());
@@ -310,9 +373,14 @@ async function runTodoistSync({ notify = false, triggerAi = true } = {}) {
       todoistStatus = "ok";
       todoistError = "";
       renderAll();
-      if (notify) showToast(`已同步 ${synced.tasks.length} 項 Todoist 任務`);
+      if (notify) {
+        const shieldTxt = synced.protectedTaskCount
+          ? `（已保護跳過 ${synced.protectedTaskCount} 項共享）`
+          : "";
+        showToast(`已同步 ${synced.tasks.length} 項個人任務${shieldTxt}`);
+      }
 
-      if (triggerAi && config.autoAiReview !== false && (config.gemini || config.geminiProxyUrl)) {
+      if (triggerAi && config.autoAiReview !== false && hasGeminiConfigured()) {
         runAiTaskReview({ silentIfAllCached: true });
       }
     }
@@ -353,11 +421,11 @@ async function handleCompleteTask(taskId) {
   });
 
   if (leveledUp) {
-    showToast(`等級提升！晉升 LVL ${state.level}`, "gold");
+    showToast(`LEVEL UP! 晉升 LVL ${state.level}`, "gold");
   } else if (wasEmptyStamina) {
     showToast(`+${rpg.xp} XP · 低電量完成，記得早啲休整`, "gold");
   } else {
-    showToast(`完成委託！+${rpg.xp} XP · +${rpg.gold}G (${rpg.stat})`);
+    showToast(`QUEST CLEAR! +${rpg.xp} XP · +${rpg.gold}G (${rpg.stat})`);
   }
 }
 
@@ -368,7 +436,7 @@ async function handleDeleteTask(taskId) {
     await deleteTodoistTaskRemote(taskId, config);
     workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== String(taskId));
     renderAll();
-    showToast("已移除過期任務");
+    showToast("已移除個人任務");
   } catch (err) {
     showErrorBanner("刪除任務失敗", err.message);
     showToast("刪除失敗", "err");
@@ -393,13 +461,12 @@ async function handleRescheduleToday(taskId) {
 }
 
 // ==========================================
-// Lightweight Gemini AI Task Review & Commander
+// Gemini AI Task Review, Scheduled Overview & Commander
 // ==========================================
 async function runAiTaskReview({ silentIfAllCached = false, force = false } = {}) {
-  const hasGemini = Boolean((config.gemini || "").trim() || (config.geminiProxyUrl || "").trim());
-  if (!hasGemini) {
+  if (!hasGeminiConfigured()) {
     if (!silentIfAllCached) {
-      showToast("請先喺「系統設定」填寫 Gemini API Key", "err");
+      showToast("請先喺「系統」填寫 Gemini API Key", "err");
       switchTab("settings");
     }
     return;
@@ -414,9 +481,7 @@ async function runAiTaskReview({ silentIfAllCached = false, force = false } = {}
   });
 
   if (!candidates.length) {
-    if (!silentIfAllCached) {
-      showToast("所有任務均已有最新 AI 動態評級");
-    }
+    if (!silentIfAllCached) showToast("所有個人任務均已有最新 AI 動態評級");
     return;
   }
 
@@ -426,7 +491,7 @@ async function runAiTaskReview({ silentIfAllCached = false, force = false } = {}
   try {
     const reviews = await reviewTasksWithAI(candidates, {
       config,
-      memory: state.memory,
+      state,
       existingCategories: state.categoryRules,
     });
 
@@ -443,7 +508,6 @@ async function runAiTaskReview({ silentIfAllCached = false, force = false } = {}
       }
     }
 
-    // Prune stale cache entries not in active workspace (keep max 150)
     const activeIds = new Set(workspace.tasks.map((t) => String(t.id)));
     for (const key of Object.keys(nextCache)) {
       if (!activeIds.has(key) && Object.keys(nextCache).length > 150) {
@@ -463,6 +527,80 @@ async function runAiTaskReview({ silentIfAllCached = false, force = false } = {}
   }
 }
 
+async function runAiOverview(slotOverride = null, { switchToLog = true } = {}) {
+  if (!hasGeminiConfigured()) {
+    showToast("請先喺「系統」填寫 Gemini API Key", "err");
+    switchTab("settings");
+    return;
+  }
+  if (aiOverviewRunning) return;
+
+  aiOverviewRunning = true;
+  renderAll();
+
+  const slot = slotOverride || pendingDueSlot || {
+    id: "manual",
+    runKey: getHKDateStr(),
+    title: "即時 AI 戰況覆盤與記憶整理",
+  };
+
+  try {
+    const organized = getOrganizedQuests();
+    const briefing = await runScheduledOverviewAndMemoryReview({
+      slot,
+      state,
+      organized,
+      config,
+    });
+
+    state.aiBriefings = [briefing, ...(state.aiBriefings || [])].slice(0, 15);
+
+    let addedInsights = 0;
+    for (const ins of briefing.newInsights || []) {
+      if (appendMemoryInsight(ins, briefing.slotTitle)) addedInsights += 1;
+    }
+    if (briefing.recentFocusUpdate) {
+      state.memoryProfile.recentFocus = briefing.recentFocusUpdate;
+    }
+
+    if (slot.id !== "manual") {
+      markSlotCompleted(state, slot);
+    }
+    pendingDueSlot = null;
+
+    await saveState();
+    if (switchToLog) switchTab("log");
+    showToast(
+      addedInsights
+        ? `AI 覆盤完成！已自動寫入 ${addedInsights} 條長期記憶`
+        : "AI 戰況覆盤已完成",
+      "gold"
+    );
+  } catch (err) {
+    showErrorBanner("AI 定時覆盤失敗", err.message);
+    showToast("AI 覆盤失敗", "err");
+  } finally {
+    aiOverviewRunning = false;
+    renderAll();
+  }
+}
+
+async function checkScheduledAiOverview() {
+  if (!hasGeminiConfigured()) return;
+  const dueSlot = getDueScheduledSlot(state);
+  if (!dueSlot) {
+    pendingDueSlot = null;
+    renderScheduleBanner();
+    return;
+  }
+  pendingDueSlot = dueSlot;
+  if (state.aiSchedule?.autoRun) {
+    await runAiOverview(dueSlot, { switchToLog: false });
+  } else {
+    renderScheduleBanner();
+  }
+}
+
 async function handleSendCommander() {
   const input = $("aiInput");
   const text = input?.value.trim();
@@ -476,8 +614,7 @@ async function handleSendCommander() {
   replyBox.className = "ai-reply-box";
   actionsBox.innerHTML = "";
 
-  const hasGemini = Boolean((config.gemini || "").trim() || (config.geminiProxyUrl || "").trim());
-  if (!hasGemini) {
+  if (!hasGeminiConfigured()) {
     replyBox.textContent = "未設定 Gemini API Key，已先將呢句收錄到戰報日誌 (+15 XP)。";
     input.value = "";
     grantRewards({ xp: 15, gold: 8, staminaCost: 0, logText: text });
@@ -485,13 +622,12 @@ async function handleSendCommander() {
   }
 
   btn.disabled = true;
-  replyBox.textContent = "指揮官分析戰況中...";
+  replyBox.textContent = "指揮官讀取長期記憶並分析戰況中...";
 
   try {
     const organized = getOrganizedQuests();
     const res = await sendCommanderMessage(text, {
       config,
-      memory: state.memory,
       tasks: organized.all,
       state,
     });
@@ -509,7 +645,13 @@ async function handleSendCommander() {
     if (res.todoistAdd) {
       actionHtml += `
         <button type="button" class="btn btn-secondary" style="margin-top:8px;" data-action="quick-add-todoist" data-content="${escapeHtml(res.todoistAdd)}">
-          ${icon("plus")}<span>一鍵新增至 Todoist：${escapeHtml(res.todoistAdd)}</span>
+          ${icon("plus")}<span>一鍵新增個人任務：${escapeHtml(res.todoistAdd)}</span>
+        </button>`;
+    }
+    if (res.memoryNote) {
+      actionHtml += `
+        <button type="button" class="btn btn-gold" style="margin-top:8px;" data-action="save-memory-note" data-note="${escapeHtml(res.memoryNote)}">
+          ${icon("sparkles")}<span>記落長期記憶：${escapeHtml(res.memoryNote)}</span>
         </button>`;
     }
     actionsBox.innerHTML = actionHtml;
@@ -525,7 +667,7 @@ async function handleSendCommander() {
 }
 
 // ==========================================
-// Settings, Firebase & Encrypted Cloud Vault
+// Settings, Memory Codex, Schedule & Encrypted Vault
 // ==========================================
 function populateSettingsForm() {
   $("cfgFirebase").value = config.firebase || "";
@@ -534,8 +676,21 @@ function populateSettingsForm() {
   $("cfgGeminiModel").value = config.geminiModel || DEFAULT_GEMINI_MODEL;
   $("cfgMaxStamina").value = String(state.maxStamina || 6);
   $("cfgAutoAi").checked = config.autoAiReview !== false;
+  $("cfgExcludeShared").checked = config.excludeSharedProjects !== false;
+  $("cfgExcludedProjects").value = config.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide";
   $("cfgTodoistProxy").value = config.todoistProxyUrl || "";
   $("cfgGeminiProxy").value = config.geminiProxyUrl || "";
+
+  // AI Schedule controls
+  const sched = state.aiSchedule || {};
+  $("schedEnabled").checked = sched.enabled !== false;
+  $("schedAutoRun").checked = Boolean(sched.autoRun);
+  $("schedPreCommuteEnabled").checked = sched.preCommuteEnabled !== false;
+  $("schedPreCommuteTime").value = sched.preCommuteTime || "18:30";
+  $("schedDailyEnabled").checked = sched.dailyDebriefEnabled !== false;
+  $("schedDailyTime").value = sched.dailyDebriefTime || "21:30";
+  $("schedWeeklyEnabled").checked = sched.weeklyEnabled !== false;
+  $("schedWeeklyTime").value = sched.weeklyTime || "20:30";
 }
 
 async function handleSaveSettings() {
@@ -544,6 +699,8 @@ async function handleSaveSettings() {
   config.gemini = $("cfgGemini").value.trim();
   config.geminiModel = $("cfgGeminiModel").value || DEFAULT_GEMINI_MODEL;
   config.autoAiReview = $("cfgAutoAi").checked;
+  config.excludeSharedProjects = $("cfgExcludeShared").checked;
+  config.excludedProjects = $("cfgExcludedProjects").value.trim() || "EMTMENA, MENA, Team Setup Guide";
   config.todoistProxyUrl = $("cfgTodoistProxy").value.trim();
   config.geminiProxyUrl = $("cfgGeminiProxy").value.trim();
   persistLocalConfig(config);
@@ -564,6 +721,36 @@ async function handleSaveSettings() {
     showErrorBanner("Firebase 設定錯誤", err.message);
   }
   await runTodoistSync({ notify: false, triggerAi: true });
+  await checkScheduledAiOverview();
+}
+
+async function handleSaveMemoryCodex() {
+  state.memoryProfile = {
+    ...(state.memoryProfile || {}),
+    routines: $("memRoutines").value.trim(),
+    habitsAndGoals: $("memHabits").value.trim(),
+    preferences: $("memPreferences").value.trim(),
+    recentFocus: $("memFocus").value.trim(),
+  };
+  await saveState();
+  showToast("結構化長期記憶庫已更新", "gold");
+}
+
+async function handleSaveAiSchedule() {
+  state.aiSchedule = {
+    ...(state.aiSchedule || {}),
+    enabled: $("schedEnabled").checked,
+    autoRun: $("schedAutoRun").checked,
+    preCommuteEnabled: $("schedPreCommuteEnabled").checked,
+    preCommuteTime: $("schedPreCommuteTime").value || "18:30",
+    dailyDebriefEnabled: $("schedDailyEnabled").checked,
+    dailyDebriefTime: $("schedDailyTime").value || "21:30",
+    weeklyEnabled: $("schedWeeklyEnabled").checked,
+    weeklyTime: $("schedWeeklyTime").value || "20:30",
+  };
+  await saveState();
+  showToast("Gemini AI 定時覆盤排程已儲存");
+  await checkScheduledAiOverview();
 }
 
 async function handleVaultEncryptUpload() {
@@ -624,6 +811,7 @@ async function handleVaultUnlockSync() {
     });
     showToast("已從雲端保險庫解鎖並同步 Keys", "gold");
     await runTodoistSync({ notify: false, triggerAi: true });
+    await checkScheduledAiOverview();
   } catch (err) {
     showErrorBanner("保險庫解鎖失敗", err.message);
     showToast(err.message, "err");
@@ -644,6 +832,7 @@ async function initFirebaseFlow() {
         }
         populateSettingsForm();
         renderAll();
+        await checkScheduledAiOverview();
       } catch (err) {
         setSyncChip("讀取錯誤", "err");
         showErrorBanner("Firestore 存檔讀取失敗", err.message);
@@ -693,14 +882,13 @@ function handleAddCategoryRule(e) {
 }
 
 // ==========================================
-// Global Event Wiring (Clean Event Delegation)
+// Global Event Delegation
 // ==========================================
 function bindEvents() {
   document.addEventListener("click", async (e) => {
     const target = e.target.closest("[data-action], [data-tab]");
     if (!target) return;
 
-    // Bottom Navigation Tabs
     if (target.dataset.tab) {
       switchTab(target.dataset.tab);
       return;
@@ -718,6 +906,11 @@ function bindEvents() {
       }
     } else if (action === "dismiss-error") {
       clearErrorBanner();
+    } else if (action === "dismiss-schedule-banner") {
+      pendingDueSlot = null;
+      renderScheduleBanner();
+    } else if (action === "run-ai-overview") {
+      await runAiOverview(null, { switchToLog: true });
     } else if (action === "goto-settings") {
       switchTab("settings");
     } else if (action === "goto-stats") {
@@ -791,7 +984,7 @@ function bindEvents() {
       try {
         target.disabled = true;
         await createTodoistTask({ content, due_date: getHKDateStr() }, config);
-        showToast(`已新增至 Todoist：${content}`);
+        showToast(`已新增個人任務：${content}`);
         await runTodoistSync({ notify: false, triggerAi: true });
       } catch (err) {
         showErrorBanner("建立 Todoist 任務失敗", err.message);
@@ -799,6 +992,31 @@ function bindEvents() {
       } finally {
         target.disabled = false;
       }
+    } else if (action === "save-memory-note") {
+      const note = target.dataset.note;
+      if (appendMemoryInsight(note, "對話提煉")) {
+        await saveState();
+        target.disabled = true;
+        showToast("已收錄入長期記憶庫！", "gold");
+      } else {
+        showToast("記憶庫已有相同紀錄");
+      }
+    } else if (action === "add-manual-insight") {
+      const input = $("newInsightInput");
+      const val = input?.value.trim();
+      if (!val) return;
+      if (appendMemoryInsight(val, "手動新增")) {
+        input.value = "";
+        await saveState();
+        showToast("已加入個人規律記憶");
+      }
+    } else if (action === "delete-insight") {
+      const id = target.dataset.insightId;
+      state.memoryProfile.learnedInsights = (state.memoryProfile.learnedInsights || []).filter(
+        (i) => i.id !== id
+      );
+      await saveState();
+      showToast("已移除該條記憶洞察");
     } else if (action === "quick-habit") {
       const habit = getQuickHabitById(target.dataset.habitId);
       if (!habit) return;
@@ -811,17 +1029,17 @@ function bindEvents() {
         logText: habit.logText,
       });
       showToast(
-        leveledUp ? `升級！晉升 LVL ${state.level}` : `${habit.title} +${habit.xp} XP (${habit.stat})`,
+        leveledUp ? `LEVEL UP! 晉升 LVL ${state.level}` : `${habit.title} +${habit.xp} XP (${habit.stat})`,
         leveledUp ? "gold" : "ok"
       );
     } else if (action === "send-dayone") {
       openDayOneEntry(state.logs);
     } else if (action === "save-settings") {
       await handleSaveSettings();
-    } else if (action === "save-memory") {
-      state.memory = $("memoryText").value.trim();
-      await saveState();
-      showToast("長期記憶已更新");
+    } else if (action === "save-memory-codex") {
+      await handleSaveMemoryCodex();
+    } else if (action === "save-ai-schedule") {
+      await handleSaveAiSchedule();
     } else if (action === "vault-upload") {
       await handleVaultEncryptUpload();
     } else if (action === "vault-unlock") {
@@ -843,8 +1061,10 @@ function bindEvents() {
         const res = await testTodoistConnection({
           todoist: $("cfgTodoist").value.trim() || config.todoist,
           todoistProxyUrl: $("cfgTodoistProxy").value.trim() || config.todoistProxyUrl,
+          excludeSharedProjects: $("cfgExcludeShared").checked,
+          excludedProjects: $("cfgExcludedProjects").value.trim(),
         });
-        showToast(`Todoist v1 正常 (${res.count} 專案 · ${res.ms}ms)`);
+        showToast(`Todoist v1 正常 (${res.count} 個人專案 · 保護 ${res.excluded} 共享 · ${res.ms}ms)`);
       } catch (err) {
         showErrorBanner("Todoist 測試失敗", err.message);
         showToast("Todoist 連線失敗", "err");
@@ -895,14 +1115,19 @@ function bindEvents() {
   $("categoryModal")?.addEventListener("click", (e) => {
     if (e.target === $("categoryModal")) closeCategoryModal();
   });
+
+  // Check scheduled HKT AI window whenever user returns to the PWA
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      checkScheduledAiOverview();
+    }
+  });
 }
 
-// ==========================================
-// Bootstrap Static SVG Icons & Init App
-// ==========================================
 function mountStaticChromeIcons() {
-  $("brandMark").innerHTML = icon("logo");
+  $("brandMark").innerHTML = `<img src="./assets/icons/apple-touch-icon-180.png" alt="QuestLog 8-bit icon" />`;
   $("errorBannerIcon").innerHTML = icon("alert");
+  $("aiScheduleIcon").innerHTML = icon("bot");
   $("searchIconSlot").innerHTML = icon("search");
   $("searchClearBtn").innerHTML = icon("x");
   $("syncTodoistBtn").innerHTML = `${icon("refresh")}<span>同步</span>`;
@@ -911,13 +1136,11 @@ function mountStaticChromeIcons() {
   $("dayOneBtn").innerHTML = `${icon("journal")}<span>一鍵送去 Day One</span>`;
   $("modalCloseBtn").innerHTML = icon("x");
 
-  // Bottom tabs
   $("tabIconToday").innerHTML = icon("sword");
   $("tabIconStats").innerHTML = icon("shield");
   $("tabIconLog").innerHTML = icon("journal");
   $("tabIconSettings").innerHTML = icon("sliders");
 
-  // Populate Gemini model dropdown & Category icon dropdown
   const modelSelect = $("cfgGeminiModel");
   if (modelSelect) {
     modelSelect.innerHTML = GEMINI_MODEL_OPTIONS.map(
@@ -940,7 +1163,7 @@ async function bootstrap() {
     });
   });
 
-  // Process Shortcuts / Bevel Deep Links safely once (prevents Safari reload double-credit)
+  let triggerBriefingFromDeepLink = false;
   processDeepLinkOnce({
     onReward: ({ title, xp, gold, stat, staminaCost, toast }) => {
       grantRewards({ xp, gold, stat, staminaCost, statBoost: 2, logText: title });
@@ -950,6 +1173,9 @@ async function bootstrap() {
         ok: true,
         summary: `${title} (+${xp} XP · ${stat})`,
       });
+    },
+    onAiBriefing: () => {
+      triggerBriefingFromDeepLink = true;
     },
   });
 
@@ -970,6 +1196,15 @@ async function bootstrap() {
   }
 
   await runTodoistSync({ notify: false, triggerAi: true });
+
+  if (triggerBriefingFromDeepLink) {
+    await runAiOverview(
+      { id: "shortcut_briefing", runKey: getHKDateStr(), title: "Shortcut 定時 AI 戰況覆盤" },
+      { switchToLog: true }
+    );
+  } else {
+    await checkScheduledAiOverview();
+  }
 }
 
 bootstrap();

@@ -2,7 +2,7 @@
  * External Apple Ecosystem Integrations:
  * - Day One URL Scheme
  * - Fantastical URL Scheme
- * - Apple Shortcuts / Bevel Deep Links with replay/refresh protection
+ * - Apple Shortcuts / Bevel Deep Links with replay/refresh protection (incl. scheduled ai_briefing)
  */
 
 import { getHKDateStr } from "../utils/date.js";
@@ -22,11 +22,6 @@ export function buildFantasticalUrl(sentence) {
   return `x-fantastical3://parse?sentence=${encodeURIComponent(sentence)}&add=1`;
 }
 
-/**
- * Processes URL deep links safely ONCE:
- * - Strips query params via history.replaceState immediately so Safari refresh won't double-credit.
- * - Uses sessionStorage timestamp dedupe against rapid duplicate triggers (e.g., iOS PWA relaunch).
- */
 export function processDeepLinkOnce(handlers) {
   const params = new URLSearchParams(window.location.search);
   const action = params.get("action");
@@ -36,7 +31,6 @@ export function processDeepLinkOnce(handlers) {
   const lastRun = Number(sessionStorage.getItem(dedupeKey) || 0);
   const now = Date.now();
 
-  // Always strip query params right away so page reloads never replay
   const cleanUrl = `${window.location.pathname}${window.location.hash || ""}`;
   try {
     window.history.replaceState({}, document.title, cleanUrl);
@@ -70,6 +64,11 @@ export function processDeepLinkOnce(handlers) {
       staminaCost: 1,
       toast: "探狗散步已自動入數！+45 XP · CHA +2",
     });
+    return { handled: true, action };
+  }
+
+  if (action === "ai_briefing") {
+    handlers.onAiBriefing?.();
     return { handled: true, action };
   }
 

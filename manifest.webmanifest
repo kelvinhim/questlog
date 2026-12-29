@@ -1,0 +1,24 @@
+{
+  "name": "QuestLog · 8-Bit RPG Life OS",
+  "short_name": "QuestLog",
+  "description": "個人 8-Bit RPG 生活管理系統：Todoist 任務分層、輕量 AI 動態評級、長期記憶與定時戰報覆盤。",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0c1018",
+  "theme_color": "#0c1018",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

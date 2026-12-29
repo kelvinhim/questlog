@@ -1,5 +1,6 @@
 /**
- * Renders Log & Audit Page, Diagnostics Console, Service Health Grid, and Custom Category Manager Modal.
+ * Renders Log & Audit Page (incl. AI Overview Briefings), Diagnostics Console,
+ * Structured Memory Insights, and Custom Category Manager Modal.
  */
 
 import { CATEGORY_ICON_CHOICES, icon } from "./icons.js";
@@ -12,7 +13,91 @@ const HEALTH_LABELS = {
   vault: "加密保險庫",
 };
 
-export function renderLogPage({ dayOnePreviewEl, logListEl, overdueAuditEl, state, overdueTasks }) {
+export function renderAiBriefingsList(container, briefings = []) {
+  if (!container) return;
+  if (!briefings.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        ${icon("bot")}
+        <div>尚未有 Gemini AI 覆盤紀錄。你可以點擊上方「立即執行 AI 覆盤」，或等排程時段自動提醒。</div>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = briefings
+    .slice(0, 6)
+    .map(
+      (b) => `
+      <article class="briefing-card">
+        <div class="briefing-head">
+          <div class="briefing-title">${escapeHtml(b.headline || b.slotTitle)}</div>
+          <div class="briefing-time">${escapeHtml(b.time || b.date || "")}</div>
+        </div>
+        <div class="briefing-summary">${escapeHtml(b.summary)}</div>
+        ${
+          b.recommendations?.length
+            ? `
+          <div style="font-size:11.5px; font-weight:700; color:var(--accent); margin-top:6px;">作戰建議：</div>
+          <ul class="briefing-list">
+            ${b.recommendations.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
+          </ul>`
+            : ""
+        }
+        ${
+          b.cleanupSuggestions?.length
+            ? `
+          <div style="font-size:11.5px; font-weight:700; color:var(--warn); margin-top:6px;">清理建議：</div>
+          <ul class="briefing-list">
+            ${b.cleanupSuggestions.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
+          </ul>`
+            : ""
+        }
+        ${
+          b.newInsights?.length
+            ? `
+          <div style="font-size:11px; color:var(--ok); margin-top:6px;">
+            已提煉寫入長期記憶：${b.newInsights.map((i) => `「${escapeHtml(i)}」`).join("、")}
+          </div>`
+            : ""
+        }
+      </article>`
+    )
+    .join("");
+}
+
+export function renderMemoryInsightsList(container, insights = []) {
+  if (!container) return;
+  if (!insights.length) {
+    container.innerHTML = `<div style="font-size:12px; color:var(--text-tertiary);">暫無 AI 學習洞察。隨住你日常輸入與定時覆盤，系統會自動累積對你嘅認識。</div>`;
+    return;
+  }
+
+  container.innerHTML = insights
+    .map(
+      (item) => `
+      <div class="insight-item">
+        <div style="min-width:0; flex:1;">
+          <div class="insight-text">${escapeHtml(item.text)}</div>
+          <div class="insight-meta">${escapeHtml(item.date || "")} · ${escapeHtml(item.source || "AI 學習")}</div>
+        </div>
+        <button type="button" class="btn btn-danger btn-sm" data-action="delete-insight" data-insight-id="${escapeHtml(item.id)}" aria-label="移除洞察">
+          ${icon("trash")}
+        </button>
+      </div>`
+    )
+    .join("");
+}
+
+export function renderLogPage({
+  aiBriefingsEl,
+  dayOnePreviewEl,
+  logListEl,
+  overdueAuditEl,
+  state,
+  overdueTasks,
+}) {
+  renderAiBriefingsList(aiBriefingsEl, state.aiBriefings || []);
+
   if (dayOnePreviewEl) {
     const previewLines = state.logs.slice(0, 6).map((l) => `• ${l.text}`);
     dayOnePreviewEl.textContent = previewLines.length
@@ -40,7 +125,7 @@ export function renderLogPage({ dayOnePreviewEl, logListEl, overdueAuditEl, stat
 
   if (overdueAuditEl) {
     if (!overdueTasks?.length) {
-      overdueAuditEl.innerHTML = `<div style="font-size:13px; color:var(--ok);">過期任務為 0，清單好乾淨。</div>`;
+      overdueAuditEl.innerHTML = `<div style="font-size:13px; color:var(--ok);">過期任務為 0，個人清單好乾淨。</div>`;
     } else {
       overdueAuditEl.innerHTML = overdueTasks
         .slice(0, 10)

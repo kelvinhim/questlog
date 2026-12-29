@@ -1,10 +1,12 @@
 /**
- * Lightweight Gemini AI Service for:
+ * Lightweight Gemini AI Service:
  * 1. Dynamic RPG Task Review (XP / Gold / Rank S-D / Quest Type / Quest Line / Dynamic Category)
- * 2. Tactical Commander Chat (with Fantastical & Todoist action extraction)
- * 3. Connection Test with resilient model fallback (gemini-3.5-flash-lite -> 3.1-flash-lite -> 2.5-flash-lite)
+ * 2. Tactical Commander Chat (with Fantastical, Todoist Add, and Memory Learning Note extraction)
+ * 3. Scheduled Overview & Evolving Memory Distillation (analyses logs, tasks, decay -> updates player memory)
  */
 
+import { compileMemoryContext, computeStatStatus } from "../domain/state.js";
+import { getHKDateStr, getHKDateTimeStr } from "../utils/date.js";
 import { apiRequest, recordDiag, setServiceHealth } from "./diagnostics.js";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -53,7 +55,7 @@ async function callGenerateContent(body, config, operation) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         },
-        timeoutMs: 22000,
+        timeoutMs: 24000,
       });
 
       const cand = res.data?.candidates?.[0];
@@ -67,7 +69,6 @@ async function callGenerateContent(body, config, operation) {
       return { text, model, ms: res.ms, status: res.status };
     } catch (err) {
       lastErr = err;
-      // Only auto-fallback when model ID returns 404
       if (err.status === 404 && i < candidates.length - 1) {
         continue;
       }
@@ -79,12 +80,15 @@ async function callGenerateContent(body, config, operation) {
   throw lastErr || new Error("Gemini 呼叫失敗");
 }
 
+function parseJsonSafe(rawText) {
+  const cleanJson = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+  return JSON.parse(cleanJson);
+}
+
 /**
- * Batch-reviews tasks using a lightweight Gemini model to assign authentic RPG XP,
- * Gold, Rank, Stamina Cost, Quest Type (main/side/daily), Quest Line grouping,
- * and dynamic category (books/anime/drama/supermarket/home/etc.) based on title & description.
+ * Batch-reviews tasks using a lightweight Gemini model for dynamic XP/Gold/Rank/Category.
  */
-export async function reviewTasksWithAI(tasks, { config, memory, existingCategories }) {
+export async function reviewTasksWithAI(tasks, { config, state, existingCategories }) {
   if (!tasks.length) return {};
 
   const compactTasks = tasks.slice(0, 25).map((t) => ({
@@ -94,30 +98,31 @@ export async function reviewTasksWithAI(tasks, { config, memory, existingCategor
     project: t._projectName || "",
     section: t._sectionName || "",
     labels: t.labels || [],
-    priority: t.priority || 1, // Todoist API: 4=P1(urgent), 1=P4(normal)
+    priority: t.priority || 1,
     due: t._dueDate || null,
     recurring: Boolean(t.due?.is_recurring),
   }));
 
   const categoryHints = (existingCategories || []).map((c) => c.name).join("、");
+  const memoryBlock = compileMemoryContext(state);
 
   const systemPrompt = [
-    "你係 QuestLog 嘅 RPG 任務評核官。用戶係香港上班族（平日早出晚歸，晚間體力有限）。",
-    "請根據每個任務嘅 title、description、project、labels、priority (4最高/1最低) 同 due，估算動態 RPG 數值。",
+    "你係 QuestLog 嘅 8-Bit RPG 任務評核官。",
+    "請根據用戶嘅長期記憶檔案同每個任務嘅 title、description、project、labels、priority (4最高/1最低) 同 due，估算動態 RPG 數值。",
     "回傳純 JSON Object，格式為 {\"reviews\": [ ... ]}，每項包含：",
     "- id (string): 原任務 id",
-    "- rank (string): \"S\" | \"A\" | \"B\" | \"C\" | \"D\"（S=重大里程碑/高強度挑戰, A=高耗能/核心主線, B=中等任務, C=日常事務, D=輕量清單/微動作）",
-    "- xp (integer): 10 至 140，必須按實際難度、時間同精力動態拉開差距，切勿全部同一分數",
+    "- rank (string): \"S\" | \"A\" | \"B\" | \"C\" | \"D\"",
+    "- xp (integer): 10 至 140，按實際難度、時間同精力動態拉開差距",
     "- gold (integer): 5 至 75",
-    "- staminaCost (integer): 0, 1, 或 2（極輕量採購/記錄可為 0；日常為 1；健身/深度工作/出門辦事為 2）",
-    "- stat (string): \"STR\"(運動/體能) | \"INT\"(工作/學習/閱讀/研究) | \"VIT\"(家務/洗衫/煮飯/採購/健康整理) | \"CHA\"(探狗/家人/朋友/影劇放鬆)",
-    "- questType (string): \"main\"(主線核心目標/高優項目) | \"side\"(支線探索/清單/社交) | \"daily\"(例行習慣/重複家務)",
-    "- questLine (string|null): 將相關任務歸入同一條 RPG 任務鏈名稱（例如「體態重塑」「家居補給」「工作推進」「週末社交」），無明確關聯可為 null",
-    `- category (string|null): 只有當任務屬於「清單／待看／待買／靈感」類非即時行動項先填寫動態分類名（可參考現有：${categoryHints}，或按內容自創如「動漫清單」「超市補貨」「旅行籌備」）；如屬即時/排期行動任務填 null`,
-    "- reason (string): 12 字內簡短廣東話評級理由",
+    "- staminaCost (integer): 0, 1, 或 2",
+    "- stat (string): \"STR\" | \"INT\" | \"VIT\" | \"CHA\"",
+    "- questType (string): \"main\" | \"side\" | \"daily\"",
+    "- questLine (string|null): 相關任務嘅 RPG 任務鏈名稱，無關聯填 null",
+    `- category (string|null): 清單／待看／待買／靈感類項目填寫動態分類名（可參考：${categoryHints}，或按內容自創）；即時行動任務填 null`,
+    "- reason (string): 14 字內簡短廣東話評級理由",
   ].join("\n");
 
-  const userPrompt = `用戶背景記憶：${memory || "無"}\n\n待評核任務：\n${JSON.stringify(compactTasks)}`;
+  const userPrompt = `${memoryBlock}\n\n待評核任務：\n${JSON.stringify(compactTasks)}`;
 
   const res = await callGenerateContent(
     {
@@ -134,14 +139,13 @@ export async function reviewTasksWithAI(tasks, { config, memory, existingCategor
 
   let parsed;
   try {
-    const cleanJson = res.text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
-    parsed = JSON.parse(cleanJson);
+    parsed = parseJsonSafe(res.text);
   } catch (err) {
     recordDiag({
       source: "Gemini AI · Parse",
       ok: false,
       ms: res.ms,
-      summary: `AI 回傳 JSON 解析失敗：${err.message}`,
+      summary: `AI 評級 JSON 解析失敗：${err.message}`,
       detail: res.text.slice(0, 240),
     });
     throw new Error("AI 評級回傳格式異常，請重試。");
@@ -163,7 +167,7 @@ export async function reviewTasksWithAI(tasks, { config, memory, existingCategor
       questType,
       questLine: item.questLine ? String(item.questLine).trim() : null,
       category: item.category ? String(item.category).trim() : null,
-      reason: item.reason ? String(item.reason).trim().slice(0, 48) : "AI 動態評級",
+      reason: item.reason ? String(item.reason).trim().slice(0, 50) : "AI 動態評級",
       model: res.model,
       reviewedAt: new Date().toISOString(),
     };
@@ -181,30 +185,148 @@ export async function reviewTasksWithAI(tasks, { config, memory, existingCategor
 }
 
 /**
- * Tactical Commander chat (supports Typeless voice dumps -> Fantastical / Todoist actions).
+ * Scheduled (or Manual) Gemini AI Overview & Evolving Memory Distillation.
+ * Analyses recent day-to-day inputs, active/overdue tasks, and 4 attributes to produce:
+ * - Tactical overview & personalized recommendations
+ * - Cleanup suggestions for stale tasks
+ * - Distilled long-term memory insights so the assistant learns and knows the user better over time
  */
-export async function sendCommanderMessage(inputText, { config, memory, tasks, state }) {
+export async function runScheduledOverviewAndMemoryReview({ slot, state, organized, config }) {
+  const memoryBlock = compileMemoryContext(state);
+  const statLines = Object.entries(state.stats || {})
+    .map(([k, s]) => {
+      const info = computeStatStatus(s);
+      return `${k}: 有效值 ${info.effectiveValue}/100（基準 ${info.baseValue}，${info.isDecayed ? `已衰減 ${info.overdueDays} 日` : `保鮮剩 ${info.remainDays} 日`}）`;
+    })
+    .join("；");
+
+  const recentLogs = (state.logs || [])
+    .slice(0, 20)
+    .map((l) => `[${l.time}] ${l.text}`)
+    .join("\n");
+
+  const todaySummary = (organized?.buckets?.today || [])
+    .slice(0, 10)
+    .map((t) => `- [${t._rpg.rank}/${t._rpg.stat}] ${t.content}`)
+    .join("\n");
+
+  const overdueSummary = (organized?.buckets?.overdue || [])
+    .slice(0, 10)
+    .map((t) => `- (過期 ${t._dueDate}) ${t.content}`)
+    .join("\n");
+
+  const slotTitle = slot?.title || "即時 AI 戰況覆盤與記憶整理";
+
+  const systemPrompt = [
+    "你係用戶專屬嘅 8-Bit RPG 戰術參謀同記憶整理師（用自然精簡香港廣東話）。",
+    "任務：根據用戶嘅長期記憶檔案、近期日常紀錄（logs）、任務狀態同四大屬性衰減，做一次深度但精簡嘅覆盤，並從 day-to-day 輸入提煉值得長期記住嘅個人規律。",
+    "回傳純 JSON Object，格式如下：",
+    "{",
+    "  \"headline\": \"12字內精簡標題\",",
+    "  \"summary\": \"2-3 句客觀點評目前進度、體力節奏同屬性盲點\",",
+    "  \"recommendations\": [\"具體可執行建議 1（貼合早出晚歸體力）\", \"建議 2\", \"建議 3\"],",
+    "  \"cleanupSuggestions\": [\"如發現過期或低價值任務，提出清理／改期建議（最多 2 條，冇就空陣列）\"],",
+    "  \"recentFocusUpdate\": \"一句更新本週／近期焦點（如無需改動可填 null）\",",
+    "  \"newInsights\": [\"從近期輸入同行為歸納出嘅新個人習慣／偏好洞察（每條 25 字內，切勿重複已有洞察，最多 2 條）\"]",
+    "}",
+  ].join("\n");
+
+  const userPrompt = [
+    `覆盤類型：${slotTitle}（香港時間 ${getHKDateTimeStr()}）`,
+    `角色狀態：LVL ${state.level}，今日剩餘行動力 ${state.stamina}/${state.maxStamina}，金幣 ${state.gold}`,
+    `屬性狀態：${statLines}`,
+    `\n=== 現有長期記憶 ===\n${memoryBlock}`,
+    `\n=== 最近 20 條日常輸入與完成紀錄 ===\n${recentLogs || "（暫無紀錄）"}`,
+    `\n=== 今日剩餘委託 ===\n${todaySummary || "（全部完成）"}`,
+    `\n=== 過期未處理任務 ===\n${overdueSummary || "（無過期任務）"}`,
+  ].join("\n");
+
+  const res = await callGenerateContent(
+    {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.35,
+        responseMimeType: "application/json",
+      },
+    },
+    config,
+    "AI Overview"
+  );
+
+  let parsed;
+  try {
+    parsed = parseJsonSafe(res.text);
+  } catch (err) {
+    recordDiag({
+      source: "Gemini AI · Overview Parse",
+      ok: false,
+      ms: res.ms,
+      summary: `覆盤 JSON 解析失敗：${err.message}`,
+      detail: res.text.slice(0, 240),
+    });
+    throw new Error("AI 戰報覆盤格式異常，請重試。");
+  }
+
+  const briefing = {
+    id: `br-${Date.now().toString(36)}`,
+    slotId: slot?.id || "manual",
+    slotTitle,
+    date: getHKDateStr(),
+    time: getHKDateTimeStr(),
+    model: res.model,
+    headline: String(parsed.headline || slotTitle).slice(0, 40),
+    summary: String(parsed.summary || "").trim(),
+    recommendations: Array.isArray(parsed.recommendations)
+      ? parsed.recommendations.map((x) => String(x).trim()).filter(Boolean).slice(0, 4)
+      : [],
+    cleanupSuggestions: Array.isArray(parsed.cleanupSuggestions)
+      ? parsed.cleanupSuggestions.map((x) => String(x).trim()).filter(Boolean).slice(0, 3)
+      : [],
+    recentFocusUpdate: parsed.recentFocusUpdate ? String(parsed.recentFocusUpdate).trim() : null,
+    newInsights: Array.isArray(parsed.newInsights)
+      ? parsed.newInsights.map((x) => String(x).trim()).filter(Boolean).slice(0, 3)
+      : [],
+  };
+
+  recordDiag({
+    source: "Gemini AI · Overview",
+    ok: true,
+    statusCode: res.status,
+    ms: res.ms,
+    summary: `完成「${slotTitle}」並提煉 ${briefing.newInsights.length} 條記憶洞察`,
+  });
+
+  return briefing;
+}
+
+/**
+ * Tactical Commander chat (supports Typeless voice dumps -> Fantastical / Todoist / Memory Note extraction).
+ */
+export async function sendCommanderMessage(inputText, { config, tasks, state }) {
+  const memoryBlock = compileMemoryContext(state);
   const taskSummary = tasks
     .slice(0, 20)
     .map((t) => `[${t._rpg?.rank || "C"}/${t._rpg?.stat || "INT"}] ${t.content}${t._dueDate ? ` (${t._dueDate})` : ""}`)
     .join("；");
 
   const prompt = [
-    "你係用戶嘅個人 Tactical RPG 生活指揮官（用自然香港廣東話、精簡直接、重視晚間低能量護航）。",
+    "你係用戶嘅個人 8-Bit RPG 生活指揮官（用自然香港廣東話、精簡直接、熟悉用戶作息同偏好）。",
     `角色狀態：LVL ${state.level}，今日剩餘行動力 ${state.stamina}/${state.maxStamina}。`,
-    `長期記憶：${memory || "無"}`,
-    `目前部分任務：${taskSummary || "暫無"}`,
+    `\n${memoryBlock}`,
+    `\n目前個人任務：${taskSummary || "暫無"}`,
     `用戶剛才講：「${inputText}」`,
     "回覆指引：",
-    "1. 簡短有力回應（3–5 句內），如有需要給予優先順序建議或鼓勵。",
-    "2. 如果用戶提到明確日期/時間要加行程，另起一行輸出：[FANTASTICAL:自然語言日程描述]",
-    "3. 如果用戶明確想新增一個待辦任務去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
+    "1. 結合你對用戶嘅認識，簡短有力回應（3–5 句內）。",
+    "2. 如用戶提到明確日期/時間要加行程，另起一行輸出：[FANTASTICAL:自然語言日程描述]",
+    "3. 如用戶明確想新增個人待辦任務去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
+    "4. 如用戶透露咗值得長期記住嘅新習慣、身體狀況、作息變化或個人偏好，另起一行輸出：[MEMORY_NOTE:25字內精簡記憶條目]",
   ].join("\n");
 
   const res = await callGenerateContent(
     {
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.5 },
+      generationConfig: { temperature: 0.45 },
     },
     config,
     "Commander"
@@ -212,9 +334,11 @@ export async function sendCommanderMessage(inputText, { config, memory, tasks, s
 
   const fantasticalMatch = res.text.match(/\[FANTASTICAL:(.+?)\]/);
   const todoistAddMatch = res.text.match(/\[TODOIST_ADD:(.+?)\]/);
+  const memoryNoteMatch = res.text.match(/\[MEMORY_NOTE:(.+?)\]/);
   const cleanReply = res.text
     .replace(/\[FANTASTICAL:.+?\]/g, "")
     .replace(/\[TODOIST_ADD:.+?\]/g, "")
+    .replace(/\[MEMORY_NOTE:.+?\]/g, "")
     .trim();
 
   recordDiag({
@@ -229,6 +353,7 @@ export async function sendCommanderMessage(inputText, { config, memory, tasks, s
     reply: cleanReply,
     fantastical: fantasticalMatch ? fantasticalMatch[1].trim() : null,
     todoistAdd: todoistAddMatch ? todoistAddMatch[1].trim() : null,
+    memoryNote: memoryNoteMatch ? memoryNoteMatch[1].trim() : null,
     model: res.model,
     ms: res.ms,
   };
