@@ -71,8 +71,11 @@ export function renderTopIntel({
       : "";
 
   // Multi-Calendar Important Events Ticker (iCloud Personal/Friends/Family + Work Google Calendar)
+  // Always shows the nearest 2 upcoming events (separate from MUFC below!)
   let calEventsHtml = "";
-  const featuredEv = bridgeIntel?.liveEvent || bridgeIntel?.nextEvent || null;
+  const allCalEvents = bridgeIntel?.events || [];
+  const upcomingNonPast = allCalEvents.filter((e) => !e.isPast);
+  const previewEvents = (upcomingNonPast.length ? upcomingNonPast : allCalEvents).slice(0, 2);
   const todayCount = bridgeIntel?.todayEvents?.length || 0;
   const remainingToday = bridgeIntel?.todayRemaining?.length || 0;
 
@@ -82,22 +85,34 @@ export function renderTopIntel({
         <span class="cal-crest">${icon("calendar")}<span>行程</span></span>
         <span class="mufc-text">正在同步多組 iCloud 與工作日曆...</span>
       </div>`;
-  } else if (featuredEv || bridgeIntel?.events?.length) {
-    const ev = featuredEv || bridgeIntel.events[0];
-    const isUrgent = ev.isLive || (ev.diffDays === 0 && !ev.allDay && ev.minsUntil >= 0 && ev.minsUntil <= 90);
-    const timeLabel = ev.diffDays === 0 ? ev.startTime : `${ev.relativeLabel} ${ev.startTime}`;
+  } else if (previewEvents.length) {
+    const firstEv = previewEvents[0];
+    const isUrgent =
+      firstEv.isLive || (firstEv.diffDays === 0 && !firstEv.allDay && firstEv.minsUntil >= 0 && firstEv.minsUntil <= 90);
     const countChip =
-      remainingToday > 1
+      remainingToday > 2
         ? `<span class="cal-count-chip">今日餘 ${remainingToday} 項</span>`
         : todayCount > 0 && remainingToday === 0
           ? `<span class="cal-count-chip">今日已完結</span>`
-          : "";
+          : allCalEvents.length > 2
+            ? `<span class="cal-count-chip">未來共 ${allCalEvents.length} 項</span>`
+            : "";
 
-    const locPart = ev.location ? ` · @${ev.location}` : "";
-    const mainLine = `${timeLabel} · ${ev.title}${locPart}`;
+    const previewLinesHtml = previewEvents
+      .map((ev) => {
+        const timeLabel = ev.diffDays === 0 ? ev.startTime : `${ev.relativeLabel} ${ev.startTime}`;
+        const locPart = ev.location ? ` · @${ev.location}` : "";
+        return `
+          <div class="cal-preview-row ${ev.isLive ? "is-live" : ""}">
+            <span class="cal-preview-time mono">${escapeHtml(timeLabel)}</span>
+            <span class="cal-cat-pill ${ev.tag?.colorClass || "cal-personal"}">${escapeHtml(ev.tag?.label || ev.calendar)}</span>
+            <span class="cal-preview-title">${escapeHtml(`${ev.title}${locPart}`)}</span>
+          </div>`;
+      })
+      .join("");
 
-    const drawerRows = (bridgeIntel.events || [])
-      .slice(0, 10)
+    const drawerRows = allCalEvents
+      .slice(0, 12)
       .map((item) => {
         const dayPrefix = item.diffDays === 0 ? "今日" : item.relativeLabel;
         return `
@@ -113,7 +128,7 @@ export function renderTopIntel({
       ? `
         <div class="mufc-drawer">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <div class="mufc-drawer-title">未來 3 日整合行程（iCloud ＋ 工作日曆）</div>
+            <div class="mufc-drawer-title">未來 3 日完整整合行程（iCloud ＋ 工作日曆）</div>
             <button type="button" class="btn-micro" data-action="sync-bridge">${icon("refresh", bridgeLoading ? "spin" : "")}立即同步</button>
           </div>
           ${drawerRows || `<div style="font-size:11.5px; color:var(--text-tertiary);">未來 3 日暫無已登記行程。</div>`}
@@ -125,12 +140,11 @@ export function renderTopIntel({
         <button type="button" class="mufc-toggle" data-action="toggle-calendar-drawer" aria-expanded="${calendarExpanded ? "true" : "false"}">
           <div class="mufc-top-row">
             <span class="cal-crest">${icon("calendar")}<span>行程</span></span>
-            <span class="mufc-tag ${ev.isLive ? "live" : isUrgent ? "soon" : ""}">${escapeHtml(ev.relativeLabel || "行程")}</span>
-            <span class="cal-cat-pill ${ev.tag?.colorClass || "cal-personal"}">${escapeHtml(ev.tag?.label || ev.calendar)}</span>
+            <span class="mufc-tag ${firstEv.isLive ? "live" : isUrgent ? "soon" : ""}">${escapeHtml(firstEv.relativeLabel || "行程")}</span>
             ${countChip}
             <span class="chevron" style="margin-left:auto;">${icon("chevronDown")}</span>
           </div>
-          <div class="mufc-match-line">${escapeHtml(mainLine)}</div>
+          <div class="cal-preview-list">${previewLinesHtml}</div>
         </button>
         ${drawerHtml}
       </div>`;

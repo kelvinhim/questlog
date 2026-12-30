@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="ql-build" content="20261230-v13" />
+  <meta name="ql-build" content="20261230-v14" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
@@ -34,6 +34,7 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="topCommanderBtn" type="button" class="btn-pill btn-pill-ai" data-action="goto-commander" title="一鍵打開 Gemini 指揮官語音輸入" aria-label="前往 Gemini 指揮官"></button>
         <button id="topRefreshBtn" type="button" class="btn-pill" data-action="full-refresh" title="重新整理並同步最新內容與新版介面" aria-label="重新整理"></button>
         <span id="syncBadge" class="status-chip"><span class="status-dot"></span><span>本機模式</span></span>
         <button id="authBtn" type="button" class="btn-pill" data-action="auth-toggle">登入</button>
@@ -51,9 +52,6 @@
       <span>偵測到雲端加密保險庫！一鍵解鎖還原 Todoist 與 Gemini 設定：</span>
       <button type="button" class="btn btn-gold btn-sm" data-action="open-cloud-vault-unlock">立即解鎖</button>
     </section>
-
-    <!-- Top Live Tactical Intel Bar: HK Date / Weekday / Public Holidays / Weather / MUFC -->
-    <section id="topIntelBar" aria-label="香港日曆、天氣與曼聯情報"></section>
 
     <!-- Persistent Visible Error Banner -->
     <section id="errorBanner" class="error-banner" role="alert">
@@ -83,10 +81,35 @@
       <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
     </section>
 
-    <!-- PAGE 1: QUEST BOARD -->
-    <section id="page-today" class="page active" aria-label="任務作戰板">
+    <!-- PAGE 1: HOME COCKPIT (Today Schedule, Weather, Workday/Holiday, Personal Status & Instant Gemini Commander) -->
+    <section id="page-home" class="page active" aria-label="今日總覽與指揮官">
+      <!-- Top Live Tactical Intel Bar: HK Date / Weekday / Public Holidays / Weather / Nearest 2 Events / MUFC -->
+      <section id="topIntelBar" aria-label="香港日曆、天氣、日程與曼聯情報"></section>
+
+      <!-- Personal RPG Status HUD -->
       <section id="hudCard" class="panel hud-panel" aria-label="角色狀態欄"></section>
 
+      <!-- Quick Jump Counters to Personal Today & Work Zone -->
+      <section id="homeQuestOverview" class="home-quick-grid" aria-label="今日與工作快速入口"></section>
+
+      <!-- 8-Bit AI Commander Dialogue Box (Front & Center for instant voice/text capture!) -->
+      <section id="commanderPanel" class="panel" style="box-shadow:var(--px-frame-cyan);" aria-label="AI 戰術指揮官">
+        <div class="panel-head">
+          <h3 class="panel-title"><span id="commanderTitleIcon"></span>GEMINI 指揮官終端</h3>
+          <span class="field-hint">語音自動結算／飛書工作分流</span>
+        </div>
+        <textarea id="aiInput" placeholder="用語音講：做完咩任務（自動識別結算）、飛書／公司有咩要跟進（自動加 #work 入工作專區！），或新增個人待辦／行程..."></textarea>
+        <div class="btn-row" style="margin-top:10px;">
+          <button id="geminiSendBtn" type="button" class="btn btn-primary" data-action="send-commander">發送給指揮官</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="log-quick">只記日誌</button>
+        </div>
+        <div id="aiReplyBox" class="ai-reply-box" style="display:none;"></div>
+        <div id="commanderActions"></div>
+      </section>
+    </section>
+
+    <!-- PAGE 2: DEDICATED QUEST BOARD (Starts immediately with tasks — zero scrolling past HUD/weather!) -->
+    <section id="page-today" class="page" aria-label="任務作戰板">
       <div class="board-header">
         <div class="board-title-wrap">
           <h2 class="board-title">作戰委託板</h2>
@@ -132,21 +155,6 @@
 
       <!-- RPG Guild Bounty Board (In-app suggestions; only writes to Todoist when confirmed!) -->
       <div id="bountyBoardSlot"></div>
-
-      <!-- 8-Bit AI Commander Dialogue Box -->
-      <section class="panel" style="margin-top:16px;" aria-label="AI 戰術指揮官">
-        <div class="panel-head">
-          <h3 class="panel-title"><span id="commanderTitleIcon"></span>GEMINI 指揮官終端</h3>
-          <span class="field-hint">語音自動比對已完成任務＋確認結算</span>
-        </div>
-        <textarea id="aiInput" placeholder="用語音講：做完咩任務（自動識別結算）、飛書／公司有咩要跟進（自動加 #work 入工作專區！），或新增個人待辦／行程..."></textarea>
-        <div class="btn-row" style="margin-top:10px;">
-          <button id="geminiSendBtn" type="button" class="btn btn-primary" data-action="send-commander">發送給指揮官</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="log-quick">只記日誌</button>
-        </div>
-        <div id="aiReplyBox" class="ai-reply-box" style="display:none;"></div>
-        <div id="commanderActions"></div>
-      </section>
     </section>
 
     <!-- PAGE 2: CHARACTER RPG WORLD, STREAK HEATMAP, STATS & SUB-ATTRIBUTES -->
@@ -589,26 +597,31 @@
     </section>
   </main>
 
-  <!-- HD-2D Numbered RPG Skill Hotbar -->
+  <!-- HD-2D Numbered RPG Skill Hotbar (5 Slots) -->
   <nav class="tab-bar" aria-label="主導航快捷欄">
     <div class="tab-bar-inner">
-      <button type="button" class="tab-btn active" data-tab="today">
+      <button type="button" class="tab-btn active" data-tab="home">
         <span class="slot-num">1</span>
+        <span id="tabIconHome"></span>
+        <span>總覽</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="today">
+        <span class="slot-num">2</span>
         <span id="tabIconToday"></span>
-        <span>任務板</span>
+        <span>任務</span>
       </button>
       <button type="button" class="tab-btn" data-tab="stats">
-        <span class="slot-num">2</span>
+        <span class="slot-num">3</span>
         <span id="tabIconStats"></span>
         <span>角色</span>
       </button>
       <button type="button" class="tab-btn" data-tab="log">
-        <span class="slot-num">3</span>
+        <span class="slot-num">4</span>
         <span id="tabIconLog"></span>
         <span>日誌</span>
       </button>
       <button type="button" class="tab-btn" data-tab="settings">
-        <span class="slot-num">4</span>
+        <span class="slot-num">5</span>
         <span id="tabIconSettings"></span>
         <span>系統</span>
       </button>

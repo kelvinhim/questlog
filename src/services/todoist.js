@@ -273,6 +273,49 @@ export async function rescheduleTodoistTaskToToday(taskId, config) {
   return res.data;
 }
 
+function addDaysYYYYMMDD(baseDateStr, days) {
+  const [y, m, d] = String(baseDateStr).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + Number(days || 0)));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Postpones a personal task by +N days (e.g. +1 or +2 days) from its current due date (or today HKT if overdue/unscheduled).
+ */
+export async function rescheduleTodoistTaskByDays(taskId, currentDueDate, daysToAdd, config) {
+  assertNotProtected(taskId);
+  const todayStr = getHKDateStr();
+  const baseDate = currentDueDate && currentDueDate >= todayStr ? currentDueDate : todayStr;
+  const targetDate = addDaysYYYYMMDD(baseDate, daysToAdd);
+
+  const token = (config?.todoist || "").trim();
+  const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());
+  if ((!token && !hasProxy) || String(taskId).startsWith("demo")) {
+    return { demo: true, due: { date: targetDate }, targetDate };
+  }
+
+  const baseUrl = getBaseUrl(config);
+  const res = await apiRequest({
+    service: "Todoist v1",
+    operation: `Delay +${daysToAdd}d`,
+    url: `${baseUrl}/tasks/${encodeURIComponent(taskId)}`,
+    options: {
+      method: "POST",
+      headers: buildHeaders(config, true),
+      body: JSON.stringify({ due_date: targetDate }),
+    },
+  });
+
+  recordDiag({
+    source: "Todoist v1 · Delay",
+    ok: true,
+    statusCode: res.status,
+    ms: res.ms,
+    summary: `個人任務已順延 +${daysToAdd} 日至 ${targetDate}`,
+  });
+  return { ...(res.data || {}), targetDate, due: res.data?.due || { date: targetDate } };
+}
+
 export async function createTodoistTask(payload, config) {
   const token = (config?.todoist || "").trim();
   const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());

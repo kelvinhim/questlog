@@ -92,6 +92,7 @@ import {
   createTodoistTask,
   createWorkTodoistTask,
   deleteTodoistTaskRemote,
+  rescheduleTodoistTaskByDays,
   rescheduleTodoistTaskToToday,
   syncTodoistWorkspace,
   testTodoistConnection,
@@ -148,7 +149,7 @@ const liveIntel = {
 };
 
 const uiState = {
-  activeTab: "today",
+  activeTab: "home",
   activeSubtab: "today",
   searchQuery: "",
   statFilter: "ALL",
@@ -501,9 +502,32 @@ function renderAll() {
   const { user } = getFirebaseStatus();
   const organized = getOrganizedQuests();
   const todayCount = organized.buckets.today.length;
+  const workCount = (organized.buckets.work || []).length;
+  const overdueCount = organized.buckets.overdue.length;
 
   renderTopIntelBar();
   renderHud($("hudCard"), { state, user });
+  const homeQuickEl = $("homeQuestOverview");
+  if (homeQuickEl) {
+    homeQuickEl.innerHTML = `
+      <button type="button" class="home-quick-card" data-action="goto-quests-subtab" data-subtab="today">
+        <div class="home-quick-top">
+          <span>${icon("sword")}今日個人作戰</span>
+          <span>進入 →</span>
+        </div>
+        <div class="home-quick-num">${todayCount}</div>
+        <div class="home-quick-sub">${overdueCount > 0 ? `另有 ${overdueCount} 項過期可清理` : "點入即睇任務＋左滑改期"}</div>
+      </button>
+      <button type="button" class="home-quick-card work" data-action="goto-quests-subtab" data-subtab="work">
+        <div class="home-quick-top">
+          <span>${icon("briefcase")}工作專區 (#work)</span>
+          <span>進入 →</span>
+        </div>
+        <div class="home-quick-num">${workCount}</div>
+        <div class="home-quick-sub">星標郵件＋飛書獨立分區</div>
+      </button>
+    `;
+  }
   renderScheduleBanner();
   renderQuestBoard({
     subtabsEl: $("questSubtabs"),
@@ -1071,6 +1095,27 @@ async function handleRescheduleToday(taskId) {
   } catch (err) {
     showErrorBanner("改期失敗", err.message);
     showToast("改期失敗", "err");
+  }
+}
+
+async function handleDelayTask(taskId, days = 1) {
+  const quest = findQuestById(taskId);
+  if (!quest) return;
+  const shiftDays = Math.max(1, Math.min(7, Number(days) || 1));
+  closeAllSwipedQuests();
+  try {
+    const res = await rescheduleTodoistTaskByDays(taskId, quest._dueDate, shiftDays, config);
+    const nextDate = res?.targetDate || res?.due?.date || getHKDateStr();
+    workspace.tasks = workspace.tasks.map((t) =>
+      String(t.id) === String(taskId)
+        ? { ...t, due: { ...(t.due || {}), date: nextDate } }
+        : t
+    );
+    renderAll();
+    showToast(`已順延 +${shiftDays} 日至 ${nextDate}：${quest.content.slice(0, 18)}`, "gold");
+  } catch (err) {
+    showErrorBanner("任務順延失敗", err.message);
+    showToast("順延失敗", "err");
   }
 }
 
@@ -1924,8 +1969,8 @@ function closeAllSwipedQuests(exceptWrap = null) {
 }
 
 function bindQuestSwipeGestures() {
-  const SWIPE_WIDTH = 84;
-  const SNAP_THRESHOLD = 40;
+  const SWIPE_WIDTH = 186;
+  const SNAP_THRESHOLD = 52;
   let activeWrap = null;
   let activeCard = null;
   let startX = 0;
@@ -1942,7 +1987,7 @@ function bindQuestSwipeGestures() {
       closeAllSwipedQuests();
       return false;
     }
-    if (targetEl.closest(".quest-swipe-delete-btn")) return false;
+    if (targetEl.closest(".quest-swipe-action")) return false;
     const card = wrap.querySelector(".quest-card");
     if (!card) return false;
 
@@ -2060,7 +2105,7 @@ function bindQuestSwipeGestures() {
         e.stopPropagation();
         return;
       }
-      if (e.target.closest(".quest-swipe-delete-btn")) return;
+      if (e.target.closest(".quest-swipe-action")) return;
       const openWrap = e.target.closest(".quest-swipe-wrap.is-swiped");
       if (openWrap) {
         e.preventDefault();
@@ -2507,6 +2552,7 @@ const GUARDED_SUBMIT_ACTIONS = new Set([
   "quick-add-work-input",
   "import-starred-email",
   "swipe-delete-task",
+  "swipe-delay-task",
 ]);
 
 function bindEvents() {
@@ -2649,6 +2695,19 @@ function bindEvents() {
       await handleDeleteTask(target.dataset.id);
     } else if (action === "swipe-delete-task") {
       await handleDeleteTask(target.dataset.id, { skipConfirm: true });
+    } else if (action === "swipe-delay-task") {
+      await handleDelayTask(target.dataset.id, Number(target.dataset.days) || 1);
+    } else if (action === "goto-commander") {
+      switchTab("home");
+      setTimeout(() => {
+        $("commanderPanel")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        $("aiInput")?.focus();
+      }, 60);
+    } else if (action === "goto-quests-subtab") {
+      uiState.activeSubtab = target.dataset.subtab || "today";
+      uiState.tagFilter = "ALL";
+      switchTab("today");
+      renderAll();
     } else if (action === "reschedule-today") {
       await handleRescheduleToday(target.dataset.id);
     } else if (action === "send-commander") {
@@ -3199,13 +3258,13 @@ function bindEvents() {
     }
   });
 
-  // Desktop RPG hotbar keyboard shortcuts (1-4 when not typing)
+  // Desktop RPG hotbar keyboard shortcuts (1-5 when not typing)
   document.addEventListener("keydown", (e) => {
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) {
       return;
     }
-    const tabByKey = { "1": "today", "2": "stats", "3": "log", "4": "settings" };
+    const tabByKey = { "1": "home", "2": "today", "3": "stats", "4": "log", "5": "settings" };
     if (tabByKey[e.key]) {
       switchTab(tabByKey[e.key]);
     }
@@ -3214,6 +3273,7 @@ function bindEvents() {
 
 function mountStaticChromeIcons() {
   $("brandMark").innerHTML = `<img src="./assets/icons/apple-touch-icon-180.png?v=2" alt="QuestLog HD-2D RPG icon" />`;
+  if ($("topCommanderBtn")) $("topCommanderBtn").innerHTML = `${icon("bot")}<span>AI</span>`;
   $("topRefreshBtn").innerHTML = icon("refresh");
   $("errorBannerIcon").innerHTML = icon("alert");
   $("aiScheduleIcon").innerHTML = icon("bot");
@@ -3227,6 +3287,7 @@ function mountStaticChromeIcons() {
   $("matchModalCloseBtn").innerHTML = icon("x");
   $("syncModalCloseBtn").innerHTML = icon("x");
 
+  if ($("tabIconHome")) $("tabIconHome").innerHTML = icon("compass");
   $("tabIconToday").innerHTML = icon("sword");
   $("tabIconStats").innerHTML = icon("shield");
   $("tabIconLog").innerHTML = icon("journal");

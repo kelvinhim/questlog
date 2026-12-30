@@ -62,7 +62,15 @@ function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCa
   return `
     <div class="quest-swipe-wrap" data-swipe-id="${escapeHtml(quest.id)}">
       <div class="quest-swipe-action">
-        <button type="button" class="quest-swipe-delete-btn" data-action="swipe-delete-task" data-id="${escapeHtml(quest.id)}" aria-label="刪除任務：${escapeHtml(quest.content)}">
+        <button type="button" class="quest-swipe-btn delay1" data-action="swipe-delay-task" data-days="1" data-id="${escapeHtml(quest.id)}" aria-label="延後一日：${escapeHtml(quest.content)}">
+          ${icon("clock")}
+          <span>+1日</span>
+        </button>
+        <button type="button" class="quest-swipe-btn delay2" data-action="swipe-delay-task" data-days="2" data-id="${escapeHtml(quest.id)}" aria-label="延後兩日：${escapeHtml(quest.content)}">
+          ${icon("calendar")}
+          <span>+2日</span>
+        </button>
+        <button type="button" class="quest-swipe-btn delete" data-action="swipe-delete-task" data-id="${escapeHtml(quest.id)}" aria-label="刪除任務：${escapeHtml(quest.content)}">
           ${icon("trash")}
           <span>刪除</span>
         </button>
