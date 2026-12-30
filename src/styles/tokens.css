@@ -1,95 +1,102 @@
-/* QuestLog 8-Bit Pixel RPG HUD · Design System Tokens */
+/* QuestLog HD-2D Pixel RPG HUD · Sunlit Meadow & Floating Obsidian Dialogue System */
 
 :root {
-  /* Retro Dark RPG Cartridge Palette (Deep Obsidian Navy + Crisp Stepped Pixel Frames) */
-  --bg-canvas: #0c1018;
-  --bg-surface: #141b28;
-  --bg-surface-2: #1b2436;
-  --bg-surface-3: #243047;
-  --bg-inset: #0a0e15;
-  --bg-glass: rgba(12, 16, 24, 0.96);
+  /* Floating Warm Obsidian Game Windows over Lush HD-2D Pixel Meadow */
+  --bg-canvas: #141a12;
+  --bg-surface: rgba(24, 21, 22, 0.89);
+  --bg-surface-2: rgba(36, 31, 31, 0.92);
+  --bg-surface-3: rgba(50, 43, 40, 0.94);
+  --bg-inset: rgba(15, 13, 14, 0.88);
+  --bg-glass: rgba(18, 16, 17, 0.94);
 
-  /* Crisp 8-Bit Pixel Border Colors */
-  --px-border-outer: #05070b;
-  --px-border-mid: #32425e;
-  --px-border-bright: #4d648d;
-  --px-border-gold: #c99220;
-  --px-border-cyan: #2a8fb8;
-  --px-border-err: #b83b44;
+  /* Crisp Warm Parchment & Obsidian Pixel Borders (inspired by HD-2D tooltip & hotbar frames) */
+  --px-border-outer: #0b090a;
+  --px-border-mid: #7d7362;
+  --px-border-bright: #d8ccb0;
+  --px-border-ivory: #f6efe0;
+  --px-border-gold: #e5b240;
+  --px-border-cyan: #5ec8e5;
+  --px-border-err: #e05252;
+
+  /* Ivory Pixel Keycap Tokens (like [Space] keycap in HD-2D HUD) */
+  --keycap-bg: #f5eedb;
+  --keycap-ink: #1a1615;
+  --keycap-lip: #b8aa8c;
 
   /* Typography Ink */
-  --text-primary: #eef4ff;
-  --text-secondary: #a2b4cf;
-  --text-tertiary: #6d7f9c;
-  --text-inverse: #0a0e15;
+  --text-primary: #fbf7ec;
+  --text-secondary: #cfc5b0;
+  --text-tertiary: #998e79;
+  --text-inverse: #171312;
 
-  /* 8-Bit Semantic Accents (Ice Cyan + Burnished Gold + Emerald + Crimson, no purple-on-dark) */
-  --accent: #38d9ff;
-  --accent-dark: #106d96;
-  --accent-dim: rgba(56, 217, 255, 0.14);
+  /* Nature-Jewel RPG Accents (Meadow Emerald, Autumn Gold, Crimson Tree, Sky Wildflower) */
+  --accent: #67d6f7;
+  --accent-dark: #257ea1;
+  --accent-dim: rgba(103, 214, 247, 0.16);
 
   --gold: #f5b935;
-  --gold-bright: #ffe066;
-  --gold-dark: #94620a;
-  --gold-dim: rgba(245, 185, 53, 0.16);
+  --gold-bright: #ffe169;
+  --gold-dark: #9c6b12;
+  --gold-dim: rgba(245, 185, 53, 0.18);
 
-  --ok: #38e296;
-  --ok-dark: #13784a;
-  --ok-dim: rgba(56, 226, 150, 0.15);
+  --ok: #5ee68a;
+  --ok-dark: #1f8a48;
+  --ok-dim: rgba(94, 230, 138, 0.17);
 
-  --warn: #ffa938;
-  --warn-dim: rgba(255, 169, 56, 0.16);
+  --warn: #ffaa44;
+  --warn-dim: rgba(255, 170, 68, 0.18);
 
   --err: #ff6b6b;
-  --err-strong: #e03e4b;
-  --err-dim: rgba(224, 62, 75, 0.18);
+  --err-strong: #d93848;
+  --err-dim: rgba(217, 56, 72, 0.22);
 
   /* Four RPG Attribute Colors */
   --stat-str: #ff6b6b;
-  --stat-str-dim: rgba(255, 107, 107, 0.16);
-  --stat-int: #38d9ff;
-  --stat-int-dim: rgba(56, 217, 255, 0.16);
-  --stat-vit: #38e296;
-  --stat-vit-dim: rgba(56, 226, 150, 0.16);
-  --stat-cha: #ffd152;
-  --stat-cha-dim: rgba(255, 209, 82, 0.16);
+  --stat-str-dim: rgba(255, 107, 107, 0.18);
+  --stat-int: #67d6f7;
+  --stat-int-dim: rgba(103, 214, 247, 0.18);
+  --stat-vit: #5ee68a;
+  --stat-vit-dim: rgba(94, 230, 138, 0.18);
+  --stat-cha: #ffd859;
+  --stat-cha-dim: rgba(255, 216, 89, 0.18);
 
   /* Rank Palette */
-  --rank-s: #ffe066;
-  --rank-a: #ff9238;
-  --rank-b: #38d9ff;
-  --rank-c: #38e296;
-  --rank-d: #9db0cc;
+  --rank-s: #ffe169;
+  --rank-a: #ff9442;
+  --rank-b: #67d6f7;
+  --rank-c: #5ee68a;
+  --rank-d: #cfc5b0;
 
-  /* Sharp 8-Bit Radii (Pure Pixel Edges) */
-  --radius-px: 2px;
-
-  /* Pixel & CJK Legible Typography Stack */
+  /* Typography Stack */
   --font-pixel: "Press Start 2P", "Silkscreen", monospace;
   --font-sans: "DotGothic16", "PingFang HK", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-body: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
   --font-mono: "Silkscreen", "JetBrains Mono", ui-monospace, monospace;
 
-  /* Pixel Box Shadow Recipes */
+  /* Floating HD-2D Game Window Frame Recipes */
   --px-frame:
     0 0 0 2px var(--px-border-mid),
     0 0 0 4px var(--px-border-outer),
-    inset 0 2px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+    0 6px 0 2px rgba(8, 7, 8, 0.52),
+    inset 0 2px 0 rgba(255, 247, 224, 0.11),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.52);
   --px-frame-gold:
     0 0 0 2px var(--px-border-gold),
     0 0 0 4px var(--px-border-outer),
-    inset 0 2px 0 rgba(255, 224, 102, 0.18),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.5);
+    0 6px 0 2px rgba(8, 7, 8, 0.55),
+    inset 0 2px 0 rgba(255, 232, 133, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.55);
   --px-frame-cyan:
-    0 0 0 2px var(--px-border-cyan),
+    0 0 0 2px var(--px-border-bright),
     0 0 0 4px var(--px-border-outer),
-    inset 0 2px 0 rgba(56, 217, 255, 0.16),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.5);
+    0 6px 0 2px rgba(8, 7, 8, 0.55),
+    inset 0 2px 0 rgba(255, 248, 230, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.55);
   --px-frame-err:
     0 0 0 2px var(--px-border-err),
     0 0 0 4px var(--px-border-outer),
-    inset 0 2px 0 rgba(255, 107, 107, 0.15);
+    0 6px 0 2px rgba(8, 7, 8, 0.55),
+    inset 0 2px 0 rgba(255, 107, 107, 0.18);
 
   --t-fast: 110ms;
 }

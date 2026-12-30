@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、動態副屬性、輕量 AI 評級與自然日 Day One 總結。" />
-  <meta name="theme-color" content="#0c1018" />
+  <meta name="theme-color" content="#141a12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="QuestLog" />
@@ -450,22 +450,26 @@
     </section>
   </main>
 
-  <!-- 8-Bit Bottom Navigation Bar -->
-  <nav class="tab-bar" aria-label="主導航">
+  <!-- HD-2D Numbered RPG Skill Hotbar -->
+  <nav class="tab-bar" aria-label="主導航快捷欄">
     <div class="tab-bar-inner">
       <button type="button" class="tab-btn active" data-tab="today">
+        <span class="slot-num">1</span>
         <span id="tabIconToday"></span>
         <span>任務板</span>
       </button>
       <button type="button" class="tab-btn" data-tab="stats">
+        <span class="slot-num">2</span>
         <span id="tabIconStats"></span>
         <span>角色</span>
       </button>
       <button type="button" class="tab-btn" data-tab="log">
+        <span class="slot-num">3</span>
         <span id="tabIconLog"></span>
         <span>日誌</span>
       </button>
       <button type="button" class="tab-btn" data-tab="settings">
+        <span class="slot-num">4</span>
         <span id="tabIconSettings"></span>
         <span>系統</span>
       </button>

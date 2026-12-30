@@ -32,7 +32,7 @@ export function renderTopIntel({
     holidaySub = calendar.tomorrowNote;
   } else if (calendar.nextHoliday) {
     const nh = calendar.nextHoliday;
-    holidaySub = `距「${nh.name}」${nh.shortDate}(${nh.weekday}) 尚餘 ${nh.daysUntil}日${nh.isLongWeekend ? ` · ${nh.breakSpan}日連假` : ""}`;
+    holidaySub = `下個假期：${nh.shortDate} ${nh.name} (${nh.daysUntil}日後${nh.isLongWeekend ? `·${nh.breakSpan}日連假` : ""})`;
   }
 
   // Weather Block
@@ -139,10 +139,10 @@ export function renderTopIntel({
             <span class="intel-weekday">${escapeHtml(calendar.weekdayFull)}</span>
             <span class="${dayBadgeClass}">${escapeHtml(calendar.dayTypeLabel)}</span>
           </div>
-          ${holidaySub ? `<div class="intel-holiday-sub">${escapeHtml(holidaySub)}</div>` : ""}
         </div>
         <div class="intel-weather-col">${weatherHtml}</div>
       </div>
+      ${holidaySub ? `<div class="intel-holiday-sub">${escapeHtml(holidaySub)}</div>` : ""}
       ${weatherSubline}
       ${mufcHtml}
     </div>

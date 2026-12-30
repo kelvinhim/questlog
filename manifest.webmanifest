@@ -4,8 +4,8 @@
   "description": "個人 8-Bit RPG 生活管理系統：Todoist 任務分層、輕量 AI 動態評級、長期記憶與定時戰報覆盤。",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0c1018",
-  "theme_color": "#0c1018",
+  "background_color": "#141a12",
+  "theme_color": "#141a12",
   "orientation": "portrait",
   "icons": [
     {

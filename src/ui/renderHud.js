@@ -1,5 +1,6 @@
 /**
- * Renders the Tactical Hero Character HUD (Level, XP, Gold, Stamina Pips, Mini Attribute Strip).
+ * Renders the HD-2D Pixel RPG Character HUD with 16-bit Hero Avatar,
+ * Ivory LVL Keycap, Gold Counter, Segmented XP Bar, Action Points Pips, and 4 Mini Stats.
  */
 
 import { computeStatStatus, getNextLevelXp, getOperatorRankTitle } from "../domain/state.js";
@@ -13,8 +14,8 @@ export function renderHud(container, { state, user }) {
   const xpPct = Math.min(100, Math.round((state.xp / nextXp) * 100));
   const rankTitle = getOperatorRankTitle(state.level);
   const operatorName = user
-    ? (user.displayName || user.email || "已登入特工")
-    : "本機特工模式";
+    ? (user.displayName || user.email || "已登入冒險者")
+    : "本機冒險模式";
 
   const maxAp = state.maxStamina || 6;
   const curAp = Math.max(0, Math.min(maxAp, state.stamina ?? maxAp));
@@ -44,26 +45,30 @@ export function renderHud(container, { state, user }) {
     .join("");
 
   container.innerHTML = `
-    <div class="hud-row-top">
-      <div class="hud-identity">
-        <div class="lvl-emblem">
-          <span class="lvl-emblem-label">LVL</span>
-          <span class="lvl-emblem-num">${state.level}</span>
+    <div class="hud-scene-strip">
+      <div class="hud-scene-scrim"></div>
+      <div class="hud-row-top" style="position:relative; z-index:1; margin-bottom:0;">
+        <div class="hud-identity">
+          <div class="hero-portrait-frame">
+            <img src="./assets/hero-avatar.jpg" alt="QuestLog 像素主角" class="hero-portrait-img" />
+            <span class="hero-lvl-keycap">LV.${state.level}</span>
+          </div>
+          <div class="hud-title-block">
+            <div class="hud-rank-title">${escapeHtml(rankTitle)}</div>
+            <div class="hud-operator">${escapeHtml(operatorName)}</div>
+          </div>
         </div>
-        <div class="hud-title-block">
-          <div class="hud-rank-title">${escapeHtml(rankTitle)}</div>
-          <div class="hud-operator">${escapeHtml(operatorName)}</div>
+        <div class="hud-currencies">
+          <div class="gold-counter">${icon("coin")}<span>${state.gold}</span></div>
+          <div class="hk-date-pill">${escapeHtml(getHKDisplayDate())}</div>
         </div>
-      </div>
-      <div class="hud-currencies">
-        <div class="gold-counter">${icon("coin")}<span>${state.gold}</span></div>
-        <div class="hk-date-pill">${escapeHtml(getHKDisplayDate())} · HKT</div>
       </div>
     </div>
 
+    <div class="hud-body-pad">
     <div class="xp-block">
       <div class="xp-meta">
-        <span>經驗值進度</span>
+        <span>EXP 經驗進度</span>
         <span><strong>${state.xp}</strong> / ${nextXp} XP (${xpPct}%)</span>
       </div>
       <div class="progress-track">
@@ -89,5 +94,6 @@ export function renderHud(container, { state, user }) {
     </div>
 
     <div class="hud-mini-stats">${miniStatsHtml}</div>
+    </div>
   `;
 }

@@ -1584,6 +1584,18 @@ function bindEvents() {
       checkScheduledAiOverview();
     }
   });
+
+  // Desktop RPG hotbar keyboard shortcuts (1-4 when not typing)
+  document.addEventListener("keydown", (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    }
+    const tabByKey = { "1": "today", "2": "stats", "3": "log", "4": "settings" };
+    if (tabByKey[e.key]) {
+      switchTab(tabByKey[e.key]);
+    }
+  });
 }
 
 function mountStaticChromeIcons() {
