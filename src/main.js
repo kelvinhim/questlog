@@ -11,11 +11,14 @@ import { buildDefaultBounties, DAILY_MICRO_XP_CAP } from "./domain/bountyBoard.j
 import { organizeQuests } from "./domain/classifier.js";
 import { buildDemoWorkspace } from "./domain/demoData.js";
 import {
-  applyBossAttack,
-  careForPet,
+  applyDungeonCombat,
+  buyShopItem,
   computeHeroCombatStats,
-  forgeSlotGear,
-  purchaseOrEquipGear,
+  equipInventoryItem,
+  RARITIES,
+  reforgeEquippedSlot,
+  salvageInventoryItem,
+  setActiveFamiliar,
 } from "./domain/rpgWorld.js";
 import { buildTaskFingerprint } from "./domain/scoring.js";
 import {
@@ -138,7 +141,8 @@ const uiState = {
   tagFilter: "ALL",
   filtersOpen: false,
   eveningFocus: false,
-  activeGearSlot: "weapon",
+  activeRpgTab: "dungeon",
+  backendUnlocked: false,
   bountyExpanded: null, // null = auto (open when today <= 3)
   mufcExpanded: false,
   confirmDeleteId: null,
@@ -405,8 +409,10 @@ function renderAll() {
   renderRpgWorldPanel({
     container: $("rpgWorldSlot"),
     state,
-    activeGearSlot: uiState.activeGearSlot,
+    activeRpgTab: uiState.activeRpgTab,
   });
+
+  renderBackendSummary();
 
   renderStatsPage({
     statsListEl: $("statsList"),
@@ -510,6 +516,51 @@ function renderAll() {
   renderShortcutsSetupCards($("shortcutsSetupList"), state.aiSchedule);
 }
 
+function renderBackendSummary() {
+  const grid = $("backendSummaryGrid");
+  const drawer = $("backendConfigDrawer");
+  const badge = $("backendLockBadge");
+  const toggleBtn = $("toggleBackendLockBtn");
+  const { initialized, user } = getFirebaseStatus();
+
+  const fbSet = Boolean((config.firebase || "").trim());
+  const tdSet = hasTodoistConfigured();
+  const gmSet = hasGeminiConfigured();
+  const anyConfigured = fbSet || tdSet || gmSet;
+
+  if (grid) {
+    grid.innerHTML = `
+      <div class="backend-status-card ${fbSet ? "ok" : ""}">
+        <span class="backend-status-title">Firebase</span>
+        <span class="backend-status-state">${fbSet ? (user ? "已同步" : initialized ? "已連線" : "已填入") : "未設定"}</span>
+        <span class="backend-status-sub">${fbSet ? (user ? "雲端鎖定中" : "待 Google 登入") : "本機存檔模式"}</span>
+      </div>
+      <div class="backend-status-card ${tdSet ? "ok" : ""}">
+        <span class="backend-status-title">Todoist v1</span>
+        <span class="backend-status-state">${tdSet ? "已設定" : "示範模式"}</span>
+        <span class="backend-status-sub">${tdSet ? "共享保護已開啟" : "未填 API Token"}</span>
+      </div>
+      <div class="backend-status-card ${gmSet ? "ok" : ""}">
+        <span class="backend-status-title">Gemini AI</span>
+        <span class="backend-status-state">${gmSet ? "已設定" : "未設定"}</span>
+        <span class="backend-status-sub">${escapeHtml(config.geminiModel || DEFAULT_GEMINI_MODEL)}</span>
+      </div>
+    `;
+  }
+
+  if (drawer) {
+    drawer.classList.toggle("backend-drawer-hidden", !uiState.backendUnlocked);
+  }
+  if (badge) {
+    badge.textContent = uiState.backendUnlocked ? "解鎖編輯中" : anyConfigured ? "已設定並鎖定" : "已鎖定（按下方開始設定）";
+  }
+  if (toggleBtn) {
+    toggleBtn.innerHTML = uiState.backendUnlocked
+      ? `${icon("lock")}<span>鎖定並收起後台設定</span>`
+      : `${icon("unlock")}<span>${anyConfigured ? "解鎖並修改 API / Firebase 設定" : "打開後台初次設定（API / Firebase）"}</span>`;
+  }
+}
+
 async function saveState() {
   persistLocalState(state);
   renderAll();
@@ -539,7 +590,7 @@ function grantRewards({
   skipSave = false,
 }) {
   const todayHK = getHKDateStr();
-  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld) : { goldBonusPct: 0 };
+  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld, state.level) : { goldBonusPct: 0 };
   const finalGold = Math.max(0, Math.round(gold * (1 + (combat.goldBonusPct || 0) / 100)));
 
   if (logText) {
@@ -567,24 +618,27 @@ function grantRewards({
     state.stats[stat].lastDone = new Date().toISOString();
   }
 
-  // Launch Hero Attack on current Pixel Boss for real completed quests/habits
+  // Launch Pure-Fantasy Dungeon Combat (Hero attack + Monster counter-attack + Loot drops)
   let bossResult = null;
   if (attackBoss && state.rpgWorld && (logKind === "quest_complete" || logKind === "habit")) {
-    bossResult = applyBossAttack(state.rpgWorld, {
+    bossResult = applyDungeonCombat(state.rpgWorld, {
       xp: Math.max(8, xp),
       stat,
-      label: logTitle || logText || "任務",
+      heroLevel: state.level,
     });
     if (bossResult.defeated && bossResult.bonusGold > 0) {
       state.gold += bossResult.bonusGold;
+      const lootTxt = bossResult.droppedLoot
+        ? ` · 掉落【${RARITIES[bossResult.droppedLoot.rarity].label}】${bossResult.droppedLoot.name}`
+        : "";
       state.logs.unshift({
         time: getHKDateTimeStr(),
         dateStr: todayHK,
         kind: "boss_slay",
-        title: `討伐魔物：${bossResult.defeatedName}`,
+        title: `擊倒怪物：${bossResult.defeatedName}`,
         stat,
         xp: 0,
-        text: `成功討伐「${bossResult.defeatedName}」，獲得額外懸賞 +${bossResult.bonusGold}G！`,
+        text: `擊倒「${bossResult.defeatedName}」(+${bossResult.bonusGold}G)${lootTxt}`,
       });
       state.logs = state.logs.slice(0, 100);
     }
@@ -735,25 +789,28 @@ async function handleCompleteTask(taskId, { silent = false, skipSave = false } =
       const subHint = res.substatChanges.length
         ? ` · ${res.substatChanges[0].label}${res.substatChanges[0].delta > 0 ? `+${res.substatChanges[0].delta}` : res.substatChanges[0].delta}`
         : "";
-      const bossHint = res.bossResult?.defeated
-        ? ` · 討伐魔物 +${res.bossResult.bonusGold}G!`
-        : res.bossResult?.damage
-          ? ` · 魔物 -${res.bossResult.damage} HP`
-          : "";
+      const c = res.bossResult;
+      let combatHint = "";
+      if (c?.defeated) {
+        const dropMsg = c.droppedLoot ? ` · 掉【${RARITIES[c.droppedLoot.rarity].label}】${c.droppedLoot.name}` : "";
+        combatHint = ` · 擊倒${c.defeatedName} +${c.bonusGold}G${dropMsg}`;
+      } else if (c?.heroRetreated) {
+        combatHint = ` · 英雄血量歸零已撤退，記得買藥水！`;
+      } else if (c?.damage) {
+        combatHint = ` · 造成 -${c.damage} HP${c.takenDmg ? ` / 受反擊 -${c.takenDmg}` : ""}`;
+      }
 
       if (res.leveledUp) {
-        showToast(`LEVEL UP! 晉升 LVL ${state.level}${bossHint}${subHint}`, "gold");
-      } else if (res.bossResult?.defeated) {
-        showToast(`討伐「${res.bossResult.defeatedName}」成功！+${awardedXp} XP · +${res.bossResult.bonusGold}G`, "gold");
+        showToast(`LEVEL UP! 晉升 LVL ${state.level}${combatHint}${subHint}`, "gold");
+      } else if (c?.defeated) {
+        showToast(`+${awardedXp} XP${combatHint}`, "gold");
       } else if (microCapHit) {
         showToast(
-          `微委託完成（+${awardedXp} XP · 今日微委託上限 ${DAILY_MICRO_XP_CAP}/${DAILY_MICRO_XP_CAP} 已滿）${bossHint}${subHint}`,
+          `微委託完成（+${awardedXp} XP · 今日上限 ${DAILY_MICRO_XP_CAP}/${DAILY_MICRO_XP_CAP} 已滿）${combatHint}`,
           "gold"
         );
-      } else if (res.wasEmptyStamina) {
-        showToast(`+${awardedXp} XP · 低電量推進${bossHint}${subHint}`, "gold");
       } else {
-        showToast(`QUEST CLEAR! +${awardedXp} XP (${rpg.stat})${bossHint}${subHint}`);
+        showToast(`QUEST CLEAR! +${awardedXp} XP (${rpg.stat})${combatHint}${subHint}`);
       }
     }
 
@@ -1219,14 +1276,14 @@ function renderMatchConfirmModal() {
   const selected = pendingMatchedTasks.filter((m) => m.checked);
   const totalXp = selected.reduce((s, m) => s + (m.quest._rpg?.xp || 0), 0);
   const totalGold = selected.reduce((s, m) => s + (m.quest._rpg?.gold || 0), 0);
-  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld) : { totalAtk: 15 };
+  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld, state.level) : { atk: 15 };
   const estDmg = selected.reduce(
-    (s, m) => s + Math.max(8, Math.round((m.quest._rpg?.xp || 20) * 0.75 + combat.totalAtk * 0.65)),
+    (s, m) => s + Math.max(10, Math.round((m.quest._rpg?.xp || 20) * 0.65 + combat.atk * 0.9)),
     0
   );
 
   summaryEl.textContent = selected.length
-    ? `已揀選 ${selected.length} 項完成 · 預計獲得 +${totalXp} XP · +${totalGold}G · 魔物傷害約 -${estDmg} HP`
+    ? `已揀選 ${selected.length} 項完成 · 預計獲得 +${totalXp} XP · +${totalGold}G · 地下城傷害約 -${estDmg} HP`
     : "請至少勾選 1 項要結算嘅任務";
 
   if (submitBtn) {
@@ -1564,6 +1621,21 @@ function populateSettingsForm() {
   $("schedWeeklyTime").value = sched.weeklyTime || "20:30";
 }
 
+async function handleSaveGameplayPrefs() {
+  config.autoAiReview = $("cfgAutoAi").checked;
+  persistLocalConfig(config);
+
+  const nextMax = Math.max(3, Math.min(12, Number($("cfgMaxStamina").value) || 6));
+  if (nextMax !== state.maxStamina) {
+    state.maxStamina = nextMax;
+    state.stamina = Math.min(state.stamina, nextMax);
+    await saveState();
+  } else {
+    renderAll();
+  }
+  showToast("日常與遊戲化設定已儲存", "gold");
+}
+
 async function handleSaveSettings() {
   config.firebase = $("cfgFirebase").value.trim();
   config.todoist = $("cfgTodoist").value.trim();
@@ -1583,8 +1655,11 @@ async function handleSaveSettings() {
     await saveState();
   }
 
+  // Automatically lock backend config drawer after saving to prevent accidental edits
+  uiState.backendUnlocked = false;
   clearErrorBanner();
-  showToast("設定已儲存，重新連線中...");
+  renderAll();
+  showToast("底層設定已儲存並重新鎖定，連線中...");
 
   try {
     await initFirebaseFlow();
@@ -1761,9 +1836,11 @@ const GUARDED_SUBMIT_ACTIONS = new Set([
   "log-quick",
   "quick-habit",
   "accept-bounty",
-  "buy-gear",
-  "forge-gear",
-  "pet-care",
+  "equip-inv",
+  "salvage-inv",
+  "reforge-slot",
+  "buy-shop",
+  "select-familiar",
   "confirm-matched-tasks",
   "quick-add-todoist",
 ]);
@@ -2148,33 +2225,54 @@ function bindEvents() {
         showErrorBanner("跳轉登入失敗", err.message);
         showToast(err.message, "err");
       }
-    } else if (action === "select-gear-slot") {
-      uiState.activeGearSlot = target.dataset.slot || "weapon";
+    } else if (action === "switch-rpg-tab") {
+      uiState.activeRpgTab = target.dataset.rpgTab || "dungeon";
       renderAll();
-    } else if (action === "buy-gear" || action === "equip-gear") {
-      const res = purchaseOrEquipGear(state, target.dataset.slot, target.dataset.gearId);
-      if (res.ok) {
-        await saveState();
-        showToast(res.message, res.action === "buy" ? "gold" : "ok");
-      } else {
-        showToast(res.message, "err");
-      }
-    } else if (action === "forge-gear") {
-      const res = forgeSlotGear(state, target.dataset.slot);
+    } else if (action === "equip-inv") {
+      const res = equipInventoryItem(state, target.dataset.uid);
       if (res.ok) {
         await saveState();
         showToast(res.message, "gold");
       } else {
         showToast(res.message, "err");
       }
-    } else if (action === "pet-care") {
-      const res = careForPet(state, target.dataset.careId);
+    } else if (action === "salvage-inv") {
+      const res = salvageInventoryItem(state, target.dataset.uid);
       if (res.ok) {
         await saveState();
-        showToast(res.message, res.leveledUp ? "gold" : "ok");
+        showToast(res.message);
       } else {
         showToast(res.message, "err");
       }
+    } else if (action === "reforge-slot") {
+      const res = reforgeEquippedSlot(state, target.dataset.slot);
+      if (res.ok) {
+        await saveState();
+        showToast(res.message, "gold");
+      } else {
+        showToast(res.message, "err");
+      }
+    } else if (action === "buy-shop") {
+      const res = buyShopItem(state, target.dataset.shopId);
+      if (res.ok) {
+        await saveState();
+        showToast(res.message, "gold");
+      } else {
+        showToast(res.message, "err");
+      }
+    } else if (action === "select-familiar") {
+      const res = setActiveFamiliar(state, target.dataset.familiarId);
+      if (res.ok) {
+        await saveState();
+        showToast(res.message, "gold");
+      } else {
+        showToast(res.message, "err");
+      }
+    } else if (action === "toggle-backend-lock") {
+      uiState.backendUnlocked = !uiState.backendUnlocked;
+      renderBackendSummary();
+    } else if (action === "save-gameplay-prefs") {
+      await handleSaveGameplayPrefs();
     } else if (action === "close-match-modal") {
       closeMatchConfirmModal();
     } else if (action === "reopen-match-modal") {
@@ -2240,7 +2338,7 @@ function bindEvents() {
 }
 
 function mountStaticChromeIcons() {
-  $("brandMark").innerHTML = `<img src="./assets/icons/apple-touch-icon-180.png" alt="QuestLog 8-bit icon" />`;
+  $("brandMark").innerHTML = `<img src="./assets/icons/apple-touch-icon-180.png?v=2" alt="QuestLog HD-2D RPG icon" />`;
   $("topRefreshBtn").innerHTML = icon("refresh");
   $("errorBannerIcon").innerHTML = icon("alert");
   $("aiScheduleIcon").innerHTML = icon("bot");

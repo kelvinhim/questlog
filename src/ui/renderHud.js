@@ -3,7 +3,7 @@
  * Ivory LVL Keycap, Gold Counter, Segmented XP Bar, Action Points Pips, and 4 Mini Stats.
  */
 
-import { computeHeroCombatStats, getCurrentBossSpec } from "../domain/rpgWorld.js";
+import { computeHeroCombatStats } from "../domain/rpgWorld.js";
 import { computeStatStatus, getNextLevelXp, getOperatorRankTitle } from "../domain/state.js";
 import { escapeHtml, getHKDisplayDate } from "../utils/date.js";
 import { icon } from "./icons.js";
@@ -45,21 +45,23 @@ export function renderHud(container, { state, user }) {
     })
     .join("");
 
-  const boss = state.rpgWorld ? getCurrentBossSpec(state.rpgWorld) : null;
-  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld) : null;
-  const pet = state.rpgWorld?.pet;
-  const bossPct = boss ? Math.max(0, Math.min(100, Math.round((boss.hp / boss.maxHp) * 100))) : 0;
+  const world = state.rpgWorld;
+  const enc = world?.encounter;
+  const combat = world ? computeHeroCombatStats(world, state.level) : null;
+  const encPct = enc ? Math.max(0, Math.min(100, Math.round((enc.hp / enc.maxHp) * 100))) : 0;
+  const fam = combat?.activeFamiliar;
+  const lowHeroHp = world && combat && world.heroHp / combat.maxHp <= 0.35;
 
-  const adventureStripHtml = boss
+  const adventureStripHtml = enc
     ? `
-      <button type="button" class="hud-adventure-strip" data-action="goto-stats" title="前往角色頁查看討伐戰、裝備與戰寵">
+      <button type="button" class="hud-adventure-strip" data-action="goto-stats" title="前往角色頁管理地下城、裝備、商店與戰寵">
         <div class="hud-adv-left">
-          <span class="hud-adv-tag">${icon("flame")}討伐：${escapeHtml(boss.name)}</span>
-          <div class="hud-adv-bar"><div class="hud-adv-fill" style="width:${bossPct}%;"></div></div>
+          <span class="hud-adv-tag">${icon("flame")}F${world.floor} ${enc.isBoss ? "首領" : `(${world.wave}/3)`}：${escapeHtml(enc.name)}</span>
+          <div class="hud-adv-bar"><div class="hud-adv-fill" style="width:${encPct}%;"></div></div>
         </div>
         <div class="hud-adv-right mono">
-          <span>HP ${boss.hp}/${boss.maxHp}</span>
-          <span style="color:var(--gold-bright);">ATK ${combat.totalAtk} · ${escapeHtml(pet?.name || "阿柴")} LV.${pet?.level || 1}</span>
+          <span style="color:${lowHeroHp ? "#ff7a7a" : "#86f7a8"};">HP ${world.heroHp}/${combat.maxHp}</span>
+          <span style="color:var(--gold-bright);">ATK ${combat.atk} · ${escapeHtml(fam?.name || "戰寵")} LV.${fam?.level || 1}</span>
         </div>
       </button>`
     : "";

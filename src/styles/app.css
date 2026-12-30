@@ -3301,4 +3301,350 @@ textarea,
   text-align: center;
 }
 
+/* ==========================================
+   Pure-Fantasy ARPG Panel (Dungeon / 6-Slot Gear / Shop / Familiars)
+   ========================================== */
+.rpg-subtabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.rpg-subtab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 4px;
+  border: none;
+  background: rgba(18, 15, 16, 0.9);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  cursor: pointer;
+}
+
+.rpg-subtab-btn.active {
+  background: rgba(38, 30, 18, 0.96);
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 2px var(--gold-bright), 0 0 0 4px var(--px-border-outer);
+}
+
+.dungeon-wave-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  background: rgba(12, 10, 11, 0.85);
+  box-shadow: 0 0 0 1px var(--px-border-mid);
+}
+
+.wave-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.wave-pip {
+  font-family: var(--font-pixel);
+  font-size: 7.5px;
+  padding: 3px 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-tertiary);
+  box-shadow: 0 0 0 1px var(--px-border-mid);
+}
+
+.wave-pip.done {
+  background: rgba(46, 140, 73, 0.45);
+  color: #9bfbc0;
+  box-shadow: 0 0 0 1px #46cf79;
+}
+
+.wave-pip.now {
+  background: rgba(247, 206, 86, 0.25);
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 1px var(--gold-bright);
+}
+
+.wave-pip.boss-now {
+  background: rgba(217, 43, 58, 0.4);
+  color: #ffb4b4;
+  box-shadow: 0 0 0 1px #ff5e5e;
+}
+
+.is-boss-arena {
+  padding: 8px;
+  background: rgba(44, 14, 18, 0.55);
+  box-shadow: 0 0 0 2px #d93838;
+}
+
+.hero-battle-bar {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: rgba(14, 18, 16, 0.9);
+  box-shadow: 0 0 0 2px #2f5c41;
+  font-size: 11.5px;
+}
+
+.hero-battle-bar.low-hp {
+  background: rgba(48, 14, 18, 0.92);
+  box-shadow: 0 0 0 2px #ff5e5e;
+}
+
+.hero-hp-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hero-hp-top > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.buff-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 1px 5px;
+  background: rgba(247, 206, 86, 0.2);
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 1px var(--gold-bright);
+}
+
+.hero-stat-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 9px;
+  margin-bottom: 10px;
+  background: rgba(12, 10, 11, 0.9);
+  box-shadow: 0 0 0 1px var(--px-border-mid);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.paperdoll-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.paperdoll-slot {
+  padding: 8px 9px;
+  background: rgba(15, 13, 14, 0.92);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.paperdoll-slot.rarity-magic,
+.gear-item-row.rarity-border-magic {
+  box-shadow: 0 0 0 2px #4aa4eb;
+}
+
+.paperdoll-slot.rarity-rare,
+.gear-item-row.rarity-border-rare {
+  box-shadow: 0 0 0 2px #e8bd42;
+}
+
+.paperdoll-slot.rarity-legendary,
+.gear-item-row.rarity-border-legendary {
+  box-shadow: 0 0 0 2px #ff7e38;
+  background: rgba(38, 20, 12, 0.92);
+}
+
+.paperdoll-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.paperdoll-slot-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.paperdoll-name {
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 4px;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.paperdoll-stats {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #86f7a8;
+  margin-top: 3px;
+}
+
+.paperdoll-affixes {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.inv-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.familiar-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.familiar-card {
+  padding: 9px 10px;
+  background: rgba(15, 13, 14, 0.92);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+}
+
+.familiar-card.locked {
+  opacity: 0.65;
+}
+
+.familiar-card.is-active {
+  box-shadow: 0 0 0 2px var(--gold-bright);
+  background: rgba(34, 28, 16, 0.94);
+}
+
+.familiar-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.familiar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* ==========================================
+   Protected Locked Backend Settings Hub
+   ========================================== */
+.backend-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.backend-status-card {
+  padding: 8px 7px;
+  background: rgba(14, 12, 13, 0.9);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.backend-status-card.ok {
+  box-shadow: 0 0 0 2px #369e5a;
+  background: rgba(14, 30, 20, 0.9);
+}
+
+.backend-status-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.backend-status-state {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--warn);
+}
+
+.backend-status-card.ok .backend-status-state {
+  color: #86f7a8;
+}
+
+.backend-status-sub {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backend-drawer-hidden {
+  display: none;
+}
+
+#backendConfigDrawer {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 2px solid var(--bg-surface-3);
+}
+
+.backend-drawer-banner {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: rgba(44, 32, 12, 0.88);
+  box-shadow: 0 0 0 1px var(--gold-bright);
+  font-size: 11.5px;
+  color: var(--keycap-bg);
+  line-height: 1.45;
+}
+
+@media (max-width: 430px) {
+  .topbar {
+    gap: 6px;
+  }
+  .brand-text h1 {
+    font-size: 12px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .topbar-actions {
+    gap: 5px;
+  }
+  .status-chip {
+    padding: 4px 7px;
+    font-size: 10.5px;
+  }
+  .board-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .board-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .board-actions .btn-sm {
+    width: 100%;
+    padding: 5px 4px;
+    font-size: 11px;
+  }
+}
+
+
+
 

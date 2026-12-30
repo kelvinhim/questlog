@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="ql-build" content="20261230-v6" />
+  <meta name="ql-build" content="20261230-v7" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、裝備討伐戰、像素戰寵、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="QuestLog" />
-  <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon-180.png" />
-  <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png" />
+  <link rel="manifest" href="./manifest.webmanifest?v=2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon-180.png?v=2" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png?v=2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+TC:wght@400;500;700&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
@@ -391,73 +391,11 @@
         </button>
       </section>
 
-      <!-- Encrypted Cloud Vault -->
+      <!-- Gameplay Preferences (Safe Daily Controls) -->
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">加密個人密鑰保險庫（AES-256-GCM）</h2>
+          <h2 class="panel-title">遊戲化與日常設定</h2>
         </div>
-        <div id="vaultStatusBox" class="vault-status-box"></div>
-        <div class="field">
-          <label class="field-label" for="vaultPassphrase">
-            <span>保險庫密碼</span>
-            <span class="field-hint">僅於本機加解密</span>
-          </label>
-          <input id="vaultPassphrase" type="password" placeholder="輸入自訂保險庫密碼（至少 4 位）" autocomplete="off" />
-        </div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-gold btn-sm" data-action="vault-upload">加密上傳雲端</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="vault-unlock">從雲端解鎖</button>
-        </div>
-      </section>
-
-      <!-- API Keys, EMTMENA Guard & Gameplay Settings -->
-      <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">API 密鑰、共享專案保護與遊戲化</h2>
-          <button type="button" class="btn-micro" data-action="clear-local-keys">清本機 Keys</button>
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="cfgFirebase">
-            <span>Firebase Config</span>
-            <span class="field-hint">支援 JSON 或 Console 物件</span>
-          </label>
-          <textarea id="cfgFirebase" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="cfgTodoist">
-            <span>Todoist API Token（v1）</span>
-            <span class="field-hint">僅處理個人項目</span>
-          </label>
-          <input id="cfgTodoist" type="password" placeholder="貼上 Todoist Developer API Token" autocomplete="off" />
-        </div>
-
-        <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--ok); margin-bottom:10px; cursor:pointer;">
-          <input id="cfgExcludeShared" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--ok);" />
-          <span>自動保護並排除所有共享／團隊工作區專案（絕不改動 EMTMENA / MENA）</span>
-        </label>
-
-        <div class="field">
-          <label class="field-label" for="cfgExcludedProjects">
-            <span>額外排除專案名稱（逗號分隔）</span>
-          </label>
-          <input id="cfgExcludedProjects" type="text" value="EMTMENA, MENA, Team Setup Guide" />
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="cfgGemini">
-            <span>Gemini API Key</span>
-            <span class="field-hint">用於輕量 AI 評級、指揮官與定時覆盤</span>
-          </label>
-          <input id="cfgGemini" type="password" placeholder="貼上 Google AI Studio API Key" autocomplete="off" />
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="cfgGeminiModel"><span>輕量 AI 評級模型</span></label>
-          <select id="cfgGeminiModel"></select>
-        </div>
-
         <div class="field">
           <label class="field-label" for="cfgMaxStamina">
             <span>每日行動力上限（Energy Pips）</span>
@@ -465,27 +403,113 @@
           </label>
           <input id="cfgMaxStamina" type="number" min="3" max="12" value="6" />
         </div>
-
-        <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--text-secondary); margin-bottom:14px; cursor:pointer;">
+        <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--text-secondary); margin-bottom:12px; cursor:pointer;">
           <input id="cfgAutoAi" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--accent);" />
           <span>同步 Todoist 時自動用輕量 AI 評核新任務嘅 XP 與分類</span>
         </label>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="save-gameplay-prefs">儲存日常設定</button>
+      </section>
 
-        <details style="margin-bottom:14px;">
-          <summary style="font-size:12px; color:var(--text-tertiary); cursor:pointer; padding:4px 0;">進階：自訂 Proxy 端點（選填）</summary>
-          <div style="margin-top:10px;">
-            <div class="field">
-              <label class="field-label" for="cfgTodoistProxy"><span>Todoist Proxy Base URL</span></label>
-              <input id="cfgTodoistProxy" type="url" placeholder="留空直連 https://api.todoist.com/api/v1" />
+      <!-- Protected Backend & API Credentials Hub (Locked after setup to prevent accidental edits!) -->
+      <section class="panel" style="box-shadow:var(--px-frame-cyan);">
+        <div class="panel-head">
+          <h2 class="panel-title">底層後台與 API 連線管理（防誤觸鎖定）</h2>
+          <span id="backendLockBadge" class="field-hint">已鎖定保護</span>
+        </div>
+
+        <div id="backendSummaryGrid" class="backend-summary-grid"></div>
+
+        <div class="btn-row" style="margin-top:10px;">
+          <button id="toggleBackendLockBtn" type="button" class="btn btn-secondary btn-sm" data-action="toggle-backend-lock">
+            解鎖並修改 API / Firebase 設定
+          </button>
+        </div>
+
+        <!-- Hidden / Locked Drawer containing raw API Keys, Firebase Config & Cloud Vault -->
+        <div id="backendConfigDrawer" class="backend-drawer-hidden">
+          <div class="backend-drawer-banner">
+            <strong>編輯模式已解鎖</strong>：修改完成後按底部「儲存並重新鎖定」，避免日後滑手機誤改 Token 或設定。
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="cfgFirebase">
+              <span>Firebase Config</span>
+              <span class="field-hint">支援 JSON 或 Console 物件</span>
+            </label>
+            <textarea id="cfgFirebase" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="cfgTodoist">
+              <span>Todoist API Token（v1）</span>
+              <span class="field-hint">僅處理個人項目</span>
+            </label>
+            <input id="cfgTodoist" type="password" placeholder="貼上 Todoist Developer API Token" autocomplete="off" />
+          </div>
+
+          <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--ok); margin-bottom:10px; cursor:pointer;">
+            <input id="cfgExcludeShared" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--ok);" />
+            <span>自動保護並排除所有共享／團隊工作區專案（絕不改動 EMTMENA / MENA）</span>
+          </label>
+
+          <div class="field">
+            <label class="field-label" for="cfgExcludedProjects">
+              <span>額外排除專案名稱（逗號分隔）</span>
+            </label>
+            <input id="cfgExcludedProjects" type="text" value="EMTMENA, MENA, Team Setup Guide" />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="cfgGemini">
+              <span>Gemini API Key</span>
+              <span class="field-hint">用於輕量 AI 評級、指揮官與定時覆盤</span>
+            </label>
+            <input id="cfgGemini" type="password" placeholder="貼上 Google AI Studio API Key" autocomplete="off" />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="cfgGeminiModel"><span>輕量 AI 評級模型</span></label>
+            <select id="cfgGeminiModel"></select>
+          </div>
+
+          <details style="margin-bottom:14px;">
+            <summary style="font-size:12px; color:var(--text-tertiary); cursor:pointer; padding:4px 0;">進階：自訂 Proxy 端點（選填）</summary>
+            <div style="margin-top:10px;">
+              <div class="field">
+                <label class="field-label" for="cfgTodoistProxy"><span>Todoist Proxy Base URL</span></label>
+                <input id="cfgTodoistProxy" type="url" placeholder="留空直連 https://api.todoist.com/api/v1" />
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label class="field-label" for="cfgGeminiProxy"><span>Gemini Proxy Base URL</span></label>
+                <input id="cfgGeminiProxy" type="url" placeholder="留空直連 generativelanguage.googleapis.com" />
+              </div>
             </div>
-            <div class="field" style="margin-bottom:0;">
-              <label class="field-label" for="cfgGeminiProxy"><span>Gemini Proxy Base URL</span></label>
-              <input id="cfgGeminiProxy" type="url" placeholder="留空直連 generativelanguage.googleapis.com" />
+          </details>
+
+          <div class="btn-row" style="margin-bottom:14px;">
+            <button type="button" class="btn btn-primary" data-action="save-settings">儲存設定並重新鎖定</button>
+            <button type="button" class="btn btn-danger btn-sm" data-action="clear-local-keys">清本機 Keys</button>
+          </div>
+
+          <!-- Encrypted Cloud Vault nested cleanly inside Backend Hub -->
+          <div style="border-top:2px solid var(--bg-surface-3); padding-top:12px;">
+            <div class="field-label" style="margin-bottom:6px;">
+              <span>加密個人密鑰保險庫（AES-256-GCM 跨裝置同步）</span>
+            </div>
+            <div id="vaultStatusBox" class="vault-status-box"></div>
+            <div class="field">
+              <label class="field-label" for="vaultPassphrase">
+                <span>保險庫密碼</span>
+                <span class="field-hint">僅於本機加解密</span>
+              </label>
+              <input id="vaultPassphrase" type="password" placeholder="輸入自訂保險庫密碼（至少 4 位）" autocomplete="off" />
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-gold btn-sm" data-action="vault-upload">加密上傳雲端</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="vault-unlock">從雲端解鎖</button>
             </div>
           </div>
-        </details>
-
-        <button type="button" class="btn btn-primary" data-action="save-settings">儲存設定並重新連線</button>
+        </div>
       </section>
     </section>
   </main>
