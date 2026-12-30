@@ -83,7 +83,7 @@ import {
   syncTodoistWorkspace,
   testTodoistConnection,
 } from "./services/todoist.js";
-import { decryptSecrets, encryptSecrets } from "./services/vault.js";
+import { decodeSyncBundle, decryptSecrets, encodeSyncBundle, encryptSecrets } from "./services/vault.js";
 import { fetchHKWeather } from "./services/weather.js";
 import { icon } from "./ui/icons.js";
 import { renderBountyBoard } from "./ui/renderBounties.js";
@@ -1755,11 +1755,145 @@ async function handleVaultUnlockSync() {
       ok: true,
       summary: "成功解密並載入個人 API Keys",
     });
+    $("cloudVaultPromptBanner")?.classList.remove("visible");
     showToast("已從雲端保險庫解鎖並同步 Keys", "gold");
     await runTodoistSync({ notify: false, triggerAi: true });
     await checkScheduledAiOverview();
   } catch (err) {
     showErrorBanner("保險庫解鎖失敗", err.message);
+    showToast(err.message, "err");
+  }
+}
+
+function openSyncBundleModal(mode = "export") {
+  const modal = $("syncBundleModal");
+  const isImport = mode === "import";
+  if ($("syncModalTitle")) {
+    $("syncModalTitle").textContent = isImport
+      ? "一鍵還原全部設定（同步碼／備份檔）"
+      : "匯出加密同步碼（換 Icon / 換機備份）";
+  }
+  if ($("syncImportSection")) $("syncImportSection").style.display = isImport ? "block" : "none";
+  if ($("syncExportSection")) $("syncExportSection").style.display = isImport ? "none" : "block";
+  if ($("syncBundleOutput")) {
+    $("syncBundleOutput").style.display = "none";
+    $("syncBundleOutput").value = "";
+  }
+  if ($("syncBundlePass")) $("syncBundlePass").value = "";
+  modal?.classList.add("open");
+}
+
+function closeSyncBundleModal() {
+  $("syncBundleModal")?.classList.remove("open");
+  if ($("syncBundlePass")) $("syncBundlePass").value = "";
+}
+
+async function handleExportSyncBundle({ download = false } = {}) {
+  const pass = $("syncBundlePass")?.value || "";
+  if (pass.length < 4) {
+    showToast("請輸入至少 4 位加密密碼", "err");
+    return;
+  }
+  const bundleData = {
+    firebase: (config.firebase || "").trim(),
+    todoist: (config.todoist || "").trim(),
+    gemini: (config.gemini || "").trim(),
+    geminiModel: config.geminiModel || DEFAULT_GEMINI_MODEL,
+    excludeSharedProjects: config.excludeSharedProjects !== false,
+    excludedProjects: config.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide",
+    autoAiReview: config.autoAiReview !== false,
+    todoistProxyUrl: (config.todoistProxyUrl || "").trim(),
+    geminiProxyUrl: (config.geminiProxyUrl || "").trim(),
+    maxStamina: state.maxStamina || 6,
+  };
+  if (!bundleData.firebase && !bundleData.todoist && !bundleData.gemini) {
+    showToast("目前尚未設定任何 Firebase / API Key 可匯出", "err");
+    return;
+  }
+
+  try {
+    const code = await encodeSyncBundle(bundleData, pass);
+    const outEl = $("syncBundleOutput");
+    if (outEl) {
+      outEl.value = code;
+      outEl.style.display = "block";
+    }
+    if (download) {
+      const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `questlog-backup-${getHKDateStr()}.qlsync.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      showToast("已下載加密備份檔！可存到 iCloud Drive 隨時還原", "gold");
+    } else {
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast("已複製加密同步碼！貼落 Apple 備忘錄即可安心換 Icon", "gold");
+      } catch {
+        showToast("已產生加密同步碼，請長按下方文字框複製", "gold");
+      }
+    }
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+}
+
+async function handleImportSyncBundle() {
+  const pass = $("syncBundlePass")?.value || "";
+  const rawCode = $("syncBundleInput")?.value.trim() || "";
+  if (!rawCode) {
+    showToast("請先貼上 QLKEY1:... 同步碼或匯入備份檔", "err");
+    return;
+  }
+  if (!pass) {
+    showToast("請輸入解密密碼", "err");
+    return;
+  }
+  try {
+    const restored = await decodeSyncBundle(rawCode, pass);
+    config = {
+      ...config,
+      firebase: restored.firebase || config.firebase || "",
+      todoist: restored.todoist || config.todoist || "",
+      gemini: restored.gemini || config.gemini || "",
+      geminiModel: restored.geminiModel || config.geminiModel || DEFAULT_GEMINI_MODEL,
+      excludeSharedProjects: restored.excludeSharedProjects !== false,
+      excludedProjects: restored.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide",
+      autoAiReview: restored.autoAiReview !== false,
+      todoistProxyUrl: restored.todoistProxyUrl || "",
+      geminiProxyUrl: restored.geminiProxyUrl || "",
+    };
+    persistLocalConfig(config);
+    if (restored.maxStamina) {
+      state.maxStamina = Math.max(3, Math.min(12, Number(restored.maxStamina) || 6));
+      persistLocalState(state);
+    }
+
+    uiState.backendUnlocked = false;
+    populateSettingsForm();
+    closeSyncBundleModal();
+    $("cloudVaultPromptBanner")?.classList.remove("visible");
+    if ($("syncBundleInput")) $("syncBundleInput").value = "";
+    renderAll();
+
+    showToast("已成功還原全部設定（Firebase + Todoist + Gemini）！正在重新連線...", "gold");
+    recordDiag({
+      source: "Sync Bundle",
+      ok: true,
+      summary: "透過加密同步碼一鍵還原所有連線設定",
+    });
+
+    try {
+      await initFirebaseFlow();
+    } catch (err) {
+      showErrorBanner("Firebase 初始化失敗", err.message);
+    }
+    await runTodoistSync({ notify: false, triggerAi: true });
+    await checkScheduledAiOverview();
+  } catch (err) {
     showToast(err.message, "err");
   }
 }
@@ -1778,12 +1912,28 @@ async function initFirebaseFlow() {
         }
         populateSettingsForm();
         renderAll();
+
+        // If this fresh PWA is missing Todoist/Gemini keys, check if an encrypted Cloud Vault exists
+        if (!hasTodoistConfigured() || !hasGeminiConfigured()) {
+          try {
+            const vaultEnv = await loadVaultEnvelopeFromCloud();
+            if (vaultEnv?.ciphertext) {
+              $("cloudVaultPromptBanner")?.classList.add("visible");
+            }
+          } catch {
+            // Non-blocking
+          }
+        } else {
+          $("cloudVaultPromptBanner")?.classList.remove("visible");
+        }
+
         await checkScheduledAiOverview();
       } catch (err) {
         setSyncChip("讀取錯誤", "err");
         showErrorBanner("Firestore 存檔讀取失敗", err.message);
       }
     } else {
+      $("cloudVaultPromptBanner")?.classList.remove("visible");
       renderAll();
     }
   });
@@ -2271,6 +2421,22 @@ function bindEvents() {
     } else if (action === "toggle-backend-lock") {
       uiState.backendUnlocked = !uiState.backendUnlocked;
       renderBackendSummary();
+    } else if (action === "open-cloud-vault-unlock") {
+      uiState.backendUnlocked = true;
+      switchTab("settings");
+      renderAll();
+      setTimeout(() => $("vaultPassphrase")?.focus(), 120);
+      showToast("請輸入保險庫密碼再按「從雲端解鎖」", "gold");
+    } else if (action === "open-sync-modal") {
+      openSyncBundleModal(target.dataset.mode || "export");
+    } else if (action === "close-sync-modal") {
+      closeSyncBundleModal();
+    } else if (action === "run-export-sync") {
+      await handleExportSyncBundle({ download: false });
+    } else if (action === "download-export-sync") {
+      await handleExportSyncBundle({ download: true });
+    } else if (action === "run-import-sync") {
+      await handleImportSyncBundle();
     } else if (action === "save-gameplay-prefs") {
       await handleSaveGameplayPrefs();
     } else if (action === "close-match-modal") {
@@ -2297,6 +2463,17 @@ function bindEvents() {
   document.addEventListener("change", async (e) => {
     if (e.target && e.target.id === "manualZoneSelect") {
       await handleSelectManualZone(e.target.value);
+    } else if (e.target && e.target.id === "syncFileInput") {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        if ($("syncBundleInput")) $("syncBundleInput").value = text.trim();
+        showToast(`已載入「${file.name}」，請輸入密碼按還原`, "gold");
+      } catch {
+        showToast("未能讀取該檔案", "err");
+      }
+      e.target.value = "";
     } else if (e.target && e.target.classList?.contains("match-item-check")) {
       const idx = Number(e.target.dataset.matchIdx);
       if (!Number.isNaN(idx) && pendingMatchedTasks[idx]) {
@@ -2314,6 +2491,10 @@ function bindEvents() {
 
   $("matchConfirmModal")?.addEventListener("click", (e) => {
     if (e.target === $("matchConfirmModal")) closeMatchConfirmModal();
+  });
+
+  $("syncBundleModal")?.addEventListener("click", (e) => {
+    if (e.target === $("syncBundleModal")) closeSyncBundleModal();
   });
 
   document.addEventListener("visibilitychange", () => {
@@ -2350,6 +2531,7 @@ function mountStaticChromeIcons() {
   $("dayOneBtn").innerHTML = `${icon("journal")}<span>一鍵送去 Day One</span>`;
   $("modalCloseBtn").innerHTML = icon("x");
   $("matchModalCloseBtn").innerHTML = icon("x");
+  $("syncModalCloseBtn").innerHTML = icon("x");
 
   $("tabIconToday").innerHTML = icon("sword");
   $("tabIconStats").innerHTML = icon("shield");

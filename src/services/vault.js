@@ -102,3 +102,46 @@ export async function decryptSecrets(envelope, passphrase) {
     throw new Error("解密失敗：保險庫密碼不正確，或資料已損毀。");
   }
 }
+
+const SYNC_PREFIX = "QLKEY1:";
+
+/**
+ * Encrypts all app connection settings (Firebase + Todoist + Gemini + preferences)
+ * into a single portable AES-256-GCM string (`QLKEY1:...`) safe to store in Apple Notes / iCloud / Password Manager.
+ */
+export async function encodeSyncBundle(configObj, passphrase) {
+  const envelope = await encryptSecrets(configObj, passphrase);
+  const payload = JSON.stringify({
+    s: envelope.salt,
+    i: envelope.iv,
+    c: envelope.ciphertext,
+  });
+  const bytes = new TextEncoder().encode(payload);
+  return `${SYNC_PREFIX}${toBase64(bytes)}`;
+}
+
+/**
+ * Decrypts a portable `QLKEY1:...` sync bundle back into the full settings object.
+ */
+export async function decodeSyncBundle(bundleText, passphrase) {
+  const raw = String(bundleText || "").trim();
+  if (!raw.startsWith(SYNC_PREFIX)) {
+    throw new Error("同步碼格式不正確（應以 QLKEY1: 開頭）。");
+  }
+  let parsed;
+  try {
+    const bytes = fromBase64(raw.slice(SYNC_PREFIX.length).trim());
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error("同步碼內容損毀或不完整，請確認已完整複製。");
+  }
+  return decryptSecrets(
+    {
+      salt: parsed.s,
+      iv: parsed.i,
+      ciphertext: parsed.c,
+    },
+    passphrase
+  );
+}
+
