@@ -8,6 +8,8 @@ import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/fireb
 import {
   getAuth,
   GoogleAuthProvider,
+  browserLocalPersistence,
+  setPersistence,
   getRedirectResult,
   signInWithPopup,
   signInWithRedirect,
@@ -17,10 +19,14 @@ import {
 
 import { recordDiag, setServiceHealth } from "./diagnostics.js";
 
+const PENDING_REDIRECT_KEY = "ql_pending_redirect_auth";
+
 let db = null;
 let auth = null;
 let currentUser = null;
 let unsubscribeAuth = null;
+let onUserChangeHandler = null;
+let lastDispatchedUid = undefined;
 
 /**
  * Built-in public Firebase Web Client Config for QuestLog (`questlog-7836f`).
@@ -84,11 +90,44 @@ export function getFirebaseStatus() {
   };
 }
 
+async function dispatchUserChange(user) {
+  const nextUid = user ? user.uid : null;
+  currentUser = user || null;
+  if (user) {
+    setServiceHealth("firebase", "ok", `已登入 ${user.email || user.displayName || user.uid.slice(0, 8)}`);
+  } else {
+    setServiceHealth("firebase", "warn", "未登入 Google");
+  }
+  if (lastDispatchedUid === nextUid) return;
+  lastDispatchedUid = nextUid;
+  await onUserChangeHandler?.(currentUser);
+}
+
+function clearPendingRedirectFlag() {
+  try {
+    sessionStorage.removeItem(PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function hasPendingRedirectFlag() {
+  try {
+    const ts = Number(sessionStorage.getItem(PENDING_REDIRECT_KEY) || 0);
+    return ts > 0 && Date.now() - ts < 10 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
 export async function initFirebaseService(rawConfig, onUserChange) {
+  onUserChangeHandler = onUserChange || null;
+  lastDispatchedUid = undefined;
+
   const effectiveRaw = rawConfig && String(rawConfig).trim() ? rawConfig : DEFAULT_FIREBASE_CONFIG;
   if (!effectiveRaw) {
     setServiceHealth("firebase", "idle", "未設定（本機模式）");
-    onUserChange?.(null);
+    await dispatchUserChange(null);
     return false;
   }
 
@@ -103,27 +142,47 @@ export async function initFirebaseService(rawConfig, onUserChange) {
     db = getFirestore(app);
     auth = getAuth(app);
 
+    // Use localStorage persistence so iOS Safari / Standalone PWA sessions survive cleanly without IndexedDB stalls
+    setPersistence(auth, browserLocalPersistence).catch((err) => {
+      recordDiag({
+        source: "Firebase · Persistence",
+        ok: false,
+        summary: `設定本機登入保存失敗：${err.code || err.message}`,
+      });
+    });
+
     const ms = Math.round(performance.now() - t0);
     recordDiag({
       source: "Firebase · Init",
       ok: true,
       ms,
-      summary: `已連接專案 ${fbCfg.projectId}${isIOSStandalonePWA() ? " (iOS PWA)" : ""}`,
+      summary: `已連接專案 ${fbCfg.projectId}${isIOSStandalonePWA() ? " (iOS PWA · 彈窗登入模式)" : ""}`,
     });
     setServiceHealth("firebase", "warn", `已初始化 (${fbCfg.projectId}) · 等待登入`);
 
-    // Consume pending redirect auth result (for iPhone Home Screen PWA login)
+    // Consume any pending redirect auth result (only if user explicitly used fallback redirect)
+    const hadPendingRedirect = hasPendingRedirectFlag();
     getRedirectResult(auth)
-      .then((res) => {
+      .then(async (res) => {
+        clearPendingRedirectFlag();
         if (res?.user) {
           recordDiag({
             source: "Firebase · Redirect Auth",
             ok: true,
             summary: `跳轉登入完成 (${res.user.email || res.user.uid.slice(0, 8)})`,
           });
+          await dispatchUserChange(res.user);
+        } else if (hadPendingRedirect && !auth.currentUser) {
+          recordDiag({
+            source: "Firebase · Redirect Auth",
+            ok: false,
+            summary:
+              "Safari 跨網域私隱保護 (ITP) 攔截咗跳轉登入結果，請改按「使用 Google 帳號登入」（彈窗模式）。",
+          });
         }
       })
       .catch((err) => {
+        clearPendingRedirectFlag();
         recordDiag({
           source: "Firebase · Redirect Auth",
           ok: false,
@@ -133,13 +192,7 @@ export async function initFirebaseService(rawConfig, onUserChange) {
 
     if (unsubscribeAuth) unsubscribeAuth();
     unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      currentUser = user;
-      if (user) {
-        setServiceHealth("firebase", "ok", `已登入 ${user.email || user.displayName || user.uid.slice(0, 8)}`);
-      } else {
-        setServiceHealth("firebase", "warn", "未登入 Google");
-      }
-      await onUserChange?.(user);
+      await dispatchUserChange(user);
     });
     return true;
   } catch (err) {
@@ -162,6 +215,7 @@ export async function toggleGoogleAuth({ preferRedirect = false } = {}) {
   const t0 = performance.now();
   if (currentUser) {
     await signOut(auth);
+    await dispatchUserChange(null);
     recordDiag({
       source: "Firebase · Auth",
       ok: true,
@@ -174,42 +228,68 @@ export async function toggleGoogleAuth({ preferRedirect = false } = {}) {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
 
-  // On iPhone Home Screen Standalone PWA, redirect login avoids blocked popups cleanly
-  if (preferRedirect || isIOSStandalonePWA()) {
+  // Only use redirect when explicitly requested.
+  // On GitHub Pages (*.github.io) with firebaseapp.com authDomain, Apple Safari ITP blocks
+  // third-party redirect storage — Firebase officially recommends signInWithPopup() instead!
+  if (preferRedirect) {
+    try {
+      sessionStorage.setItem(PENDING_REDIRECT_KEY, String(Date.now()));
+    } catch {
+      // ignore storage errors
+    }
     recordDiag({
       source: "Firebase · Auth",
       ok: true,
-      summary: "偵測到 iOS 主畫面 PWA / 跳轉模式，正在跳轉 Google 登入...",
+      summary: "正在嘗試備用跳轉登入（如 Safari ITP 清除狀態，請改用彈窗登入）...",
     });
     await signInWithRedirect(auth, provider);
     return { redirecting: true };
   }
 
   try {
+    // MUST remain the very first await so iOS Safari / Standalone PWA honors the user click gesture!
     const res = await signInWithPopup(auth, provider);
     recordDiag({
       source: "Firebase · Auth",
       ok: true,
       ms: Math.round(performance.now() - t0),
-      summary: `Google 登入成功 (${res.user.email || res.user.uid.slice(0, 8)})`,
+      summary: `Google 彈窗登入成功 (${res.user.email || res.user.uid.slice(0, 8)})`,
     });
+    await dispatchUserChange(res.user);
     return { signedIn: true, user: res.user };
   } catch (err) {
-    const fallbackCodes = new Set([
-      "auth/popup-blocked",
-      "auth/operation-not-supported-in-this-environment",
-      "auth/web-storage-unsupported",
-    ]);
-    if (fallbackCodes.has(err.code)) {
+    const ms = Math.round(performance.now() - t0);
+    if (err.code === "auth/popup-closed-by-user" || err.code === "auth/cancelled-popup-request") {
       recordDiag({
         source: "Firebase · Auth",
         ok: true,
-        summary: `彈窗登入被攔截 (${err.code})，自動改用跳轉登入...`,
+        ms,
+        summary: "用戶已關閉或取消 Google 登入視窗",
       });
-      await signInWithRedirect(auth, provider);
-      return { redirecting: true };
+      return { cancelled: true };
     }
-    const ms = Math.round(performance.now() - t0);
+    if (err.code === "auth/popup-blocked") {
+      const msg =
+        "Google 登入彈窗被 Safari 阻擋：請喺 iPhone「設定」→「Safari」暫時關閉「阻擋彈出式視窗」，或點擊「允許」彈窗後再按登入。（GitHub Pages 跨網域下必須用彈窗登入，跳轉模式會被 Safari ITP 清除登入狀態）";
+      recordDiag({
+        source: "Firebase · Auth",
+        ok: false,
+        ms,
+        summary: msg,
+      });
+      throw new Error(msg);
+    }
+    if (err.code === "auth/unauthorized-domain") {
+      const host = typeof window !== "undefined" ? window.location.hostname : "此網域";
+      const msg = `Firebase 未授權網域「${host}」：請到 Firebase Console → Authentication → Settings → Authorized domains 加入 ${host}。`;
+      recordDiag({
+        source: "Firebase · Auth",
+        ok: false,
+        ms,
+        summary: msg,
+      });
+      throw new Error(msg);
+    }
     const msg = `${err.code || "auth_error"}: ${err.message}`;
     recordDiag({
       source: "Firebase · Auth",

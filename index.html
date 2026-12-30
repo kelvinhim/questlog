@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="ql-build" content="20261230-v10" />
+  <meta name="ql-build" content="20261230-v11" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
@@ -391,8 +391,11 @@
         </div>
         <div id="accountInfo" style="font-size:13px; color:var(--text-secondary); margin-bottom:10px;"></div>
         <div class="btn-row" style="margin-bottom:8px;">
-          <button id="settingsAuthBtn" type="button" class="btn btn-secondary" data-action="auth-toggle">使用 Google 帳號登入</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="auth-redirect" title="iPhone 主畫面彈窗被擋時改用跳轉登入">跳轉登入 (iOS)</button>
+          <button id="settingsAuthBtn" type="button" class="btn btn-primary" data-action="auth-toggle">使用 Google 帳號登入（彈窗·推薦）</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="auth-redirect" title="只限 Chrome／非 Safari 備用；Safari 會因跨網域私隱保護清除跳轉狀態">備用跳轉</button>
+        </div>
+        <div style="font-size:11px; color:var(--text-muted); line-height:1.5; margin-bottom:10px;">
+          iPhone 登入提示：GitHub Pages 跨網域下請直接撳<strong>「使用 Google 帳號登入（彈窗·推薦）」</strong>；如果彈窗被擋，喺 iPhone「設定 → Safari」暫時關閉「阻擋彈出式視窗」即可。
         </div>
         <button type="button" class="btn btn-secondary btn-sm" style="width:100%;" data-action="hard-reload-app">
           強制檢查並重新載入新版 QuestLog（免 Quit App）

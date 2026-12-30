@@ -27,17 +27,36 @@ function buildLiveIntelContext(liveIntel = {}) {
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_MODEL_OPTIONS = [
-  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (推薦·最輕量)" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (極速推薦·最穩定)" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (均衡聰明·穩定推薦)" },
   { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite (低延遲)" },
   { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (舊版相容)" },
-  { id: "gemini-helium", label: "Gemini Helium (高階推理)" },
+  { id: "gemini-helium", label: "Gemini Helium (深度推理·較慢，逾時自動降級)" },
 ];
 
 const FALLBACK_MODELS = [
+  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-2.5-flash-lite",
 ];
+
+const RETRYABLE_FALLBACK_STATUSES = new Set([0, 404, 429, 500, 502, 503, 504]);
+
+export function isReasoningGeminiModel(model) {
+  return /helium|neon|carbon|pro|thinking/i.test(String(model || ""));
+}
+
+export function getGeminiTimeoutMs(model, operation = "") {
+  const isReasoning = isReasoningGeminiModel(model);
+  if (operation === "Connection Test") {
+    return isReasoning ? 40000 : 20000;
+  }
+  if (isReasoning) {
+    return operation === "AI Task Review" || operation === "AI Bounties" ? 55000 : 65000;
+  }
+  return 32000;
+}
 
 function buildGenerateUrl(model, config) {
   const proxy = (config?.geminiProxyUrl || "").trim().replace(/\/+$/, "");
@@ -61,6 +80,7 @@ async function callGenerateContent(body, config, operation) {
   let lastErr = null;
   for (let i = 0; i < candidates.length; i += 1) {
     const model = candidates[i];
+    const timeoutMs = getGeminiTimeoutMs(model, operation);
     try {
       const res = await apiRequest({
         service: "Gemini AI",
@@ -71,21 +91,35 @@ async function callGenerateContent(body, config, operation) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         },
-        timeoutMs: 24000,
+        timeoutMs,
       });
 
       const cand = res.data?.candidates?.[0];
       const text = cand?.content?.parts?.map((p) => p.text || "").join("") || "";
       if (!text) {
         const reason = cand?.finishReason || "empty_candidates";
-        throw new Error(`模型未回傳文字內容 (finishReason=${reason})`);
+        const emptyErr = new Error(`模型未回傳文字內容 (finishReason=${reason})`);
+        emptyErr.isEmptyCandidate = true;
+        throw emptyErr;
       }
 
-      setServiceHealth("gemini", "ok", `${model} · ${res.ms}ms`);
-      return { text, model, ms: res.ms, status: res.status };
+      const fallbackNote = model !== preferred ? ` (由 ${preferred} 降級)` : "";
+      setServiceHealth("gemini", "ok", `${model}${fallbackNote} · ${res.ms}ms`);
+      return { text, model, ms: res.ms, status: res.status, fallbackFrom: model !== preferred ? preferred : null };
     } catch (err) {
       lastErr = err;
-      if (err.status === 404 && i < candidates.length - 1) {
+      const canFallback =
+        i < candidates.length - 1 &&
+        (RETRYABLE_FALLBACK_STATUSES.has(err.status) || err.isEmptyCandidate === true);
+      if (canFallback) {
+        const nextModel = candidates[i + 1];
+        recordDiag({
+          source: "Gemini AI · Fallback",
+          ok: true,
+          statusCode: err.status ?? null,
+          ms: err.ms ?? null,
+          summary: `${model} 逾時／繁忙或無回應，自動切換 ${nextModel} 重試...`,
+        });
         continue;
       }
       setServiceHealth("gemini", "err", err.message);
@@ -539,7 +573,7 @@ export async function testGeminiConnection(config) {
   const res = await callGenerateContent(
     {
       contents: [{ parts: [{ text: "請只回覆 OK" }] }],
-      generationConfig: { maxOutputTokens: 16 },
+      generationConfig: { maxOutputTokens: 256 },
     },
     config,
     "Connection Test"
@@ -549,7 +583,7 @@ export async function testGeminiConnection(config) {
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `連線正常 (${res.model})`,
+    summary: `連線正常 (${res.model}${res.fallbackFrom ? ` · 已由 ${res.fallbackFrom} 自動降級` : ""})`,
   });
-  return { model: res.model, ms: res.ms };
+  return { model: res.model, ms: res.ms, fallbackFrom: res.fallbackFrom || null };
 }

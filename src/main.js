@@ -282,7 +282,7 @@ function updateAuthUI() {
   } else {
     setSyncChip(initialized ? "未登入" : "本機模式", initialized ? "warn" : "");
     if (authBtn) authBtn.innerHTML = `${icon("lock")}<span>登入</span>`;
-    if (settingsAuthBtn) settingsAuthBtn.textContent = "使用 Google 帳號登入";
+    if (settingsAuthBtn) settingsAuthBtn.textContent = "使用 Google 帳號登入（彈窗·推薦）";
     if (accountInfo) {
       accountInfo.textContent = initialized
         ? "已連接 Firebase，登入 Google 後即可跨裝置同步存檔、記憶庫同加密保險庫。"
@@ -2190,7 +2190,15 @@ function bindEvents() {
 
     if (action === "auth-toggle") {
       try {
-        await toggleGoogleAuth();
+        const authRes = await toggleGoogleAuth();
+        if (authRes?.cancelled) {
+          showToast("已取消 Google 登入視窗", "gold");
+        } else if (authRes?.signedIn) {
+          clearErrorBanner();
+          showToast(`Google 登入成功：${authRes.user?.email || "已同步"}`);
+        } else if (authRes?.signedIn === false) {
+          showToast("已登出 Google 帳號");
+        }
       } catch (err) {
         showErrorBanner("登入操作失敗", err.message);
         showToast(err.message, "err");
