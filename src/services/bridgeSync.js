@@ -18,8 +18,32 @@ export function hasBridgeConfigured(config) {
   return Boolean((config?.bridgeUrl || "").trim() && (config?.bridgeToken || "").trim());
 }
 
+export function normalizeBridgeUrl(rawUrl) {
+  let clean = String(rawUrl || "").trim();
+  if (!clean) return "";
+  if (!/^https?:\/\//i.test(clean)) {
+    clean = `https://${clean}`;
+  }
+  // Strip accidental trailing endpoint paths (/feed, /health, /ingest/...)
+  clean = clean.replace(/\/(feed|health|ingest\/[^/?#]+)\/?$/i, "");
+  return clean.replace(/\/+$/, "");
+}
+
 function getCleanBridgeUrl(config) {
-  return String(config?.bridgeUrl || "").trim().replace(/\/+$/, "");
+  const url = normalizeBridgeUrl(config?.bridgeUrl);
+  if (typeof window !== "undefined" && url) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.host === window.location.host || /github\.io$/i.test(parsed.hostname)) {
+        throw new Error(
+          `橋接網址填錯咗網頁本身（${parsed.host}），請改填你嘅 Cloudflare Worker 網址（例如 https://questlog-bridge.kelvinhimz.workers.dev）。`
+        );
+      }
+    } catch (err) {
+      if (err.message?.includes("橋接網址填錯")) throw err;
+    }
+  }
+  return url;
 }
 
 function formatHKDateFromDate(date) {
@@ -322,7 +346,7 @@ export function buildCalendarPromptContext(compiled) {
  * Generates a ready-to-paste 100% Read-Only Google Apps Script pre-filled with the user's Worker URL & Token.
  */
 export function buildWorkAppsScriptCode(bridgeUrl = "", bridgeToken = "") {
-  const cleanUrl = String(bridgeUrl || "").trim().replace(/\/+$/, "") || "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev";
+  const cleanUrl = normalizeBridgeUrl(bridgeUrl) || "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev";
   const cleanTok = String(bridgeToken || "").trim() || "YOUR_OWN_SECRET_BRIDGE_TOKEN";
   return `/**
  * QuestLog Work Google Read-Only Sync (100% 唯讀 — 絕無發送／回覆／修改權限)
@@ -397,7 +421,7 @@ function syncWorkGoogleReadOnly() {
  * to sync multiple native iPhone iCloud Calendars silently on a daily schedule.
  */
 export function buildICloudCalendarShortcutPrompt(bridgeUrl = "", bridgeToken = "") {
-  const cleanUrl = String(bridgeUrl || "").trim().replace(/\/+$/, "") || "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev";
+  const cleanUrl = normalizeBridgeUrl(bridgeUrl) || "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev";
   const cleanTok = String(bridgeToken || "").trim() || "YOUR_OWN_SECRET_BRIDGE_TOKEN";
   return [
     "請幫我喺 Apple 捷徑（Shortcuts）建立一個名為「QuestLog 同步 iCloud 日曆」嘅捷徑同定時個人自動化：",
