@@ -23,11 +23,20 @@ let currentUser = null;
 let unsubscribeAuth = null;
 
 /**
- * Optional public Firebase Web Client Config (public project identifiers protected by
- * Firebase Auth + UID-isolated Firestore Security Rules). Once populated, fresh iPhone
- * Home Screen PWAs auto-connect to Firebase without re-pasting config!
+ * Built-in public Firebase Web Client Config for QuestLog (`questlog-7836f`).
+ * Data access is strictly gated by Firebase Google Auth + UID-isolated Firestore Rules
+ * (`users/{uid}/questlog/*`) and Authorized Domains. Private Todoist/Gemini keys are NEVER
+ * stored in GitHub — they live exclusively in the user's AES-256-GCM encrypted Firestore Vault.
  */
-export const DEFAULT_FIREBASE_CONFIG = null;
+export const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCxjFvx2Wls-zaJ6vLlggTR8M1jIS4JeqM",
+  authDomain: "questlog-7836f.firebaseapp.com",
+  projectId: "questlog-7836f",
+  storageBucket: "questlog-7836f.firebasestorage.app",
+  messagingSenderId: "613929886315",
+  appId: "1:613929886315:web:8d8101f660d66b9302472e",
+  measurementId: "G-L3BLNFKW4M",
+};
 
 export function hasDefaultFirebaseConfig() {
   return Boolean(DEFAULT_FIREBASE_CONFIG?.apiKey && DEFAULT_FIREBASE_CONFIG?.projectId);

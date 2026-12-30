@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="ql-build" content="20261230-v9" />
+  <meta name="ql-build" content="20261230-v10" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
@@ -462,10 +462,10 @@
 
           <div class="field">
             <label class="field-label" for="cfgFirebase">
-              <span>Firebase Config</span>
-              <span class="field-hint">支援 JSON 或 Console 物件</span>
+              <span>Firebase Config（已內建預設連線）</span>
+              <span class="field-hint">留空即自動連接 questlog-7836f</span>
             </label>
-            <textarea id="cfgFirebase" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+            <textarea id="cfgFirebase" placeholder="已內建 Questlog 預設 Firebase 專案（questlog-7836f），一般留空即可；如需覆寫先貼入自訂 JSON"></textarea>
           </div>
 
           <div class="field">
