@@ -43,12 +43,16 @@ import {
 } from "./services/diagnostics.js";
 import {
   buildFieldEncounterBounties,
+  buildPlaceContextBounties,
   HK_ZONES,
+  matchSavedPlace,
   requestCurrentLocation,
   resolveZoneFromCoords,
+  SAVED_PLACE_DEFS,
 } from "./services/fieldExplorer.js";
 import {
   getFirebaseStatus,
+  hasDefaultFirebaseConfig,
   initFirebaseService,
   loadMainStateFromCloud,
   loadVaultEnvelopeFromCloud,
@@ -86,7 +90,7 @@ import {
 import { decodeSyncBundle, decryptSecrets, encodeSyncBundle, encryptSecrets } from "./services/vault.js";
 import { fetchHKWeather } from "./services/weather.js";
 import { icon } from "./ui/icons.js";
-import { renderBountyBoard } from "./ui/renderBounties.js";
+import { renderBountyBoard, renderQuestLocationBar } from "./ui/renderBounties.js";
 import { renderHud } from "./ui/renderHud.js";
 import {
   renderCategoryIconSelect,
@@ -383,6 +387,13 @@ function renderAll() {
     isDemo: Boolean(workspace.isDemo),
   });
 
+  renderQuestLocationBar({
+    container: $("questLocationBar"),
+    activeFieldZone: state.bountyState.fieldZone || null,
+    isScanningField: fieldScanning,
+    savedPlaces: state.savedPlaces || {},
+  });
+
   // Guild Bounty Board (only shown on Today sub-tab)
   const bountySlot = $("bountyBoardSlot");
   if (bountySlot) {
@@ -412,6 +423,7 @@ function renderAll() {
     activeRpgTab: uiState.activeRpgTab,
   });
 
+  renderSavedPlacesPanel();
   renderBackendSummary();
 
   renderStatsPage({
@@ -516,6 +528,45 @@ function renderAll() {
   renderShortcutsSetupCards($("shortcutsSetupList"), state.aiSchedule);
 }
 
+function renderSavedPlacesPanel() {
+  const container = $("savedPlacesList");
+  if (!container) return;
+  const places = state.savedPlaces || {};
+
+  container.innerHTML = SAVED_PLACE_DEFS.map((def) => {
+    const cfg = places[def.key] || {};
+    const isSet = typeof cfg.lat === "number" && typeof cfg.lng === "number";
+    const radius = Number(cfg.radiusM) || 250;
+    const statusText = isSet
+      ? `已定位${cfg.zoneLabel ? ` · ${cfg.zoneLabel}` : ""} (±${radius}m)`
+      : "尚未定位";
+
+    return `
+      <div class="saved-place-row ${isSet ? "configured" : ""}">
+        <div class="saved-place-top">
+          <span class="saved-place-name">${icon(def.icon)}<span>${escapeHtml(def.name)}</span></span>
+          <span class="saved-place-meta">${escapeHtml(statusText)}</span>
+        </div>
+        <div class="saved-place-hint">${escapeHtml(def.hint)}</div>
+        <div class="saved-place-controls">
+          <button type="button" class="btn btn-primary btn-sm" data-action="set-place-gps" data-place-key="${def.key}" ${fieldScanning ? "disabled" : ""}>
+            ${icon("pin")}<span>用目前位置設為${escapeHtml(def.name)}</span>
+          </button>
+          <select class="saved-place-radius" data-place-radius="${def.key}" aria-label="${escapeHtml(def.name)}識別半徑">
+            <option value="150" ${radius === 150 ? "selected" : ""}>半徑 150m</option>
+            <option value="250" ${radius === 250 ? "selected" : ""}>半徑 250m</option>
+            <option value="400" ${radius === 400 ? "selected" : ""}>半徑 400m</option>
+          </select>
+          ${
+            isSet
+              ? `<button type="button" class="btn btn-secondary btn-sm" data-action="clear-place" data-place-key="${def.key}">清除</button>`
+              : ""
+          }
+        </div>
+      </div>`;
+  }).join("");
+}
+
 function renderBackendSummary() {
   const grid = $("backendSummaryGrid");
   const drawer = $("backendConfigDrawer");
@@ -523,7 +574,7 @@ function renderBackendSummary() {
   const toggleBtn = $("toggleBackendLockBtn");
   const { initialized, user } = getFirebaseStatus();
 
-  const fbSet = Boolean((config.firebase || "").trim());
+  const fbSet = Boolean((config.firebase || "").trim()) || hasDefaultFirebaseConfig();
   const tdSet = hasTodoistConfigured();
   const gmSet = hasGeminiConfigured();
   const anyConfigured = fbSet || tdSet || gmSet;
@@ -532,8 +583,8 @@ function renderBackendSummary() {
     grid.innerHTML = `
       <div class="backend-status-card ${fbSet ? "ok" : ""}">
         <span class="backend-status-title">Firebase</span>
-        <span class="backend-status-state">${fbSet ? (user ? "已同步" : initialized ? "已連線" : "已填入") : "未設定"}</span>
-        <span class="backend-status-sub">${fbSet ? (user ? "雲端鎖定中" : "待 Google 登入") : "本機存檔模式"}</span>
+        <span class="backend-status-state">${fbSet ? (user ? "已同步" : initialized ? "已連線" : "已就緒") : "未設定"}</span>
+        <span class="backend-status-sub">${fbSet ? (user ? "雲端鎖定中" : hasDefaultFirebaseConfig() ? "預設專案已內建" : "待 Google 登入") : "本機存檔模式"}</span>
       </div>
       <div class="backend-status-card ${tdSet ? "ok" : ""}">
         <span class="backend-status-title">Todoist v1</span>
@@ -985,12 +1036,48 @@ async function handleScanFieldArea() {
 
   try {
     const coords = await requestCurrentLocation();
-    const zone = resolveZoneFromCoords(coords.lat, coords.lng);
     const todayHK = getHKDateStr();
+
+    // 1. Check Personal Saved Places FIRST (Home / Parents' Home / Office)
+    // -> Never trigger Outdoor Exploration or World Codex when at routine places!
+    const matchedPlace = matchSavedPlace(coords.lat, coords.lng, state.savedPlaces);
+    if (matchedPlace) {
+      const placeQuests = buildPlaceContextBounties(matchedPlace.key, {
+        weather: liveIntel.weather,
+        seedOffset: state.bountyState?.rerollCount || 0,
+      });
+      state.bountyState.fieldZone = {
+        id: `place-${matchedPlace.key}`,
+        isSavedPlace: true,
+        placeKey: matchedPlace.key,
+        name: matchedPlace.name,
+        icon: matchedPlace.icon,
+        district: matchedPlace.zoneLabel || "",
+        date: todayHK,
+        viaGps: true,
+      };
+      state.bountyState.fieldBounties = placeQuests;
+      state.bountyState.dismissedIds = (state.bountyState.dismissedIds || []).filter(
+        (id) => !String(id).startsWith(`place-${matchedPlace.key}-`)
+      );
+      state.lastFieldZone = { ...state.bountyState.fieldZone };
+      await saveState();
+      recordDiag({
+        source: "Location Context",
+        ok: true,
+        summary: `識別到常用地點「${matchedPlace.name}」（距離 ${matchedPlace.distanceM}m），已略過室外探索`,
+      });
+      showToast(`偵測到你喺【${matchedPlace.name}】· 已略過室外探索，改出 ${placeQuests.length} 張專屬委託！`, "gold");
+      return;
+    }
+
+    // 2. Otherwise, genuinely exploring outdoors -> HK 19-zone / Overseas Field Exploration
+    const zone = resolveZoneFromCoords(coords.lat, coords.lng);
     const encounters = buildFieldEncounterBounties(zone, { weather: liveIntel.weather });
 
     state.bountyState.fieldZone = {
       id: zone.id,
+      isSavedPlace: false,
       name: zone.name,
       district: zone.district,
       date: todayHK,
@@ -1062,15 +1149,48 @@ async function handleScanFieldArea() {
   }
 }
 
-async function handleSelectManualZone(zoneId) {
-  if (!zoneId) return;
-  const zone = HK_ZONES.find((z) => z.id === zoneId);
+async function handleSelectManualZone(rawValue) {
+  if (!rawValue) return;
+  const todayHK = getHKDateStr();
+
+  // Manual Personal Place selection (Home / Parents / Office)
+  if (rawValue.startsWith("place:")) {
+    const placeKey = rawValue.slice("place:".length);
+    const def = SAVED_PLACE_DEFS.find((p) => p.key === placeKey);
+    if (!def) return;
+    const placeQuests = buildPlaceContextBounties(placeKey, {
+      weather: liveIntel.weather,
+      seedOffset: state.bountyState?.rerollCount || 0,
+    });
+    state.bountyState.fieldZone = {
+      id: `place-${placeKey}`,
+      isSavedPlace: true,
+      placeKey,
+      name: def.name,
+      icon: def.icon,
+      district: "",
+      date: todayHK,
+      viaGps: false,
+    };
+    state.bountyState.fieldBounties = placeQuests;
+    state.bountyState.dismissedIds = (state.bountyState.dismissedIds || []).filter(
+      (id) => !String(id).startsWith(`place-${placeKey}-`)
+    );
+    state.lastFieldZone = { ...state.bountyState.fieldZone };
+    uiState.bountyExpanded = true;
+    await saveState();
+    showToast(`已切換【${def.name}模式】· 刷出 ${placeQuests.length} 張專屬委託（唔會出室外探索）`, "gold");
+    return;
+  }
+
+  // Manual Hong Kong outdoor zone selection
+  const zone = HK_ZONES.find((z) => z.id === rawValue);
   if (!zone) return;
 
-  const todayHK = getHKDateStr();
   const encounters = buildFieldEncounterBounties(zone, { weather: liveIntel.weather });
   state.bountyState.fieldZone = {
     id: zone.id,
+    isSavedPlace: false,
     name: zone.name,
     district: zone.district,
     date: todayHK,
@@ -1084,6 +1204,53 @@ async function handleSelectManualZone(zoneId) {
   uiState.bountyExpanded = true;
   await saveState();
   showToast(`已切換「${zone.name}」· 刷出 ${encounters.length} 張區域委託（GPS 掃描可解鎖圖鑑 +25 XP）`);
+}
+
+async function handleSetSavedPlaceGps(placeKey) {
+  const def = SAVED_PLACE_DEFS.find((p) => p.key === placeKey);
+  if (!def) return;
+
+  fieldScanning = true;
+  renderAll();
+  try {
+    const coords = await requestCurrentLocation();
+    const roughZone = resolveZoneFromCoords(coords.lat, coords.lng);
+    if (!state.savedPlaces) state.savedPlaces = {};
+    const curRadius = Number(state.savedPlaces[placeKey]?.radiusM) || 250;
+    state.savedPlaces[placeKey] = {
+      name: def.name,
+      lat: Number(coords.lat.toFixed(5)),
+      lng: Number(coords.lng.toFixed(5)),
+      radiusM: curRadius,
+      zoneLabel: roughZone?.district || roughZone?.name || "",
+    };
+    await saveState();
+    recordDiag({
+      source: "Saved Places",
+      ok: true,
+      summary: `已設定「${def.name}」私人定位（${roughZone?.district || "已定位"} · 半徑 ${curRadius}m）`,
+    });
+    showToast(`已將目前位置設為【${def.name}】（±${curRadius}m，已同步至個人雲端）`, "gold");
+  } catch (err) {
+    showToast(err.message, "err");
+  } finally {
+    fieldScanning = false;
+    renderAll();
+  }
+}
+
+async function handleClearSavedPlace(placeKey) {
+  const def = SAVED_PLACE_DEFS.find((p) => p.key === placeKey);
+  if (!def || !state.savedPlaces?.[placeKey]) return;
+  state.savedPlaces[placeKey] = {
+    name: def.name,
+    lat: null,
+    lng: null,
+    radiusM: 250,
+    zoneLabel: "",
+  };
+  await saveState();
+  showToast(`已清除【${def.name}】定位設定`);
 }
 
 // ==========================================
@@ -2437,6 +2604,15 @@ function bindEvents() {
       await handleExportSyncBundle({ download: true });
     } else if (action === "run-import-sync") {
       await handleImportSyncBundle();
+    } else if (action === "goto-places-settings") {
+      switchTab("settings");
+      setTimeout(() => {
+        $("savedPlacesPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    } else if (action === "set-place-gps") {
+      await handleSetSavedPlaceGps(target.dataset.placeKey);
+    } else if (action === "clear-place") {
+      await handleClearSavedPlace(target.dataset.placeKey);
     } else if (action === "save-gameplay-prefs") {
       await handleSaveGameplayPrefs();
     } else if (action === "close-match-modal") {
@@ -2463,6 +2639,14 @@ function bindEvents() {
   document.addEventListener("change", async (e) => {
     if (e.target && e.target.id === "manualZoneSelect") {
       await handleSelectManualZone(e.target.value);
+    } else if (e.target && e.target.dataset?.placeRadius) {
+      const pk = e.target.dataset.placeRadius;
+      const rad = Math.max(100, Math.min(800, Number(e.target.value) || 250));
+      if (state.savedPlaces?.[pk]) {
+        state.savedPlaces[pk].radiusM = rad;
+        await saveState();
+        showToast(`已更新【${state.savedPlaces[pk].name}】識別半徑為 ${rad}m`);
+      }
     } else if (e.target && e.target.id === "syncFileInput") {
       const file = e.target.files?.[0];
       if (!file) return;

@@ -7,6 +7,7 @@
  * - Structured Evolving Memory Codex (`memoryProfile`) & HKT AI Scheduler (`aiSchedule`)
  */
 
+import { createDefaultSavedPlaces, normalizeSavedPlaces } from "../services/fieldExplorer.js";
 import { daysSinceIsoHK, getHKDateStr } from "../utils/date.js";
 import { createInitialRpgWorld, normalizeRpgWorld } from "./rpgWorld.js";
 import { createInitialSubstats, normalizeSubstats } from "./substats.js";
@@ -96,7 +97,7 @@ export const DEFAULT_BOUNTY_STATE = {
 };
 
 export const DEFAULT_STATE = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   level: 1,
   xp: 0,
   gold: 120,
@@ -107,6 +108,7 @@ export const DEFAULT_STATE = {
   lastMicroXpDate: getHKDateStr(),
   exploredZones: [],
   lastFieldZone: null,
+  savedPlaces: createDefaultSavedPlaces(),
   rpgWorld: createInitialRpgWorld(),
   stats: {
     STR: {
@@ -204,11 +206,12 @@ export function normalizeState(raw) {
   const merged = {
     ...base,
     ...raw,
-    schemaVersion: 6,
+    schemaVersion: 7,
     maxStamina: Math.max(3, Math.min(12, Number(raw.maxStamina) || 6)),
     dailyMicroXp: isSameMicroDay ? Math.max(0, Math.round(Number(raw.dailyMicroXp) || 0)) : 0,
     lastMicroXpDate: todayHK,
     exploredZones: normalizedZones,
+    savedPlaces: normalizeSavedPlaces(raw.savedPlaces),
     rpgWorld: normalizeRpgWorld(raw.rpgWorld),
     lastFieldZone:
       raw.lastFieldZone && typeof raw.lastFieldZone === "object" && raw.lastFieldZone.id

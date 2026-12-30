@@ -3645,6 +3645,132 @@ textarea,
   }
 }
 
+/* Always-Visible Quest Board Location Scan Bar */
+.quest-location-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  background: rgba(16, 20, 18, 0.9);
+  box-shadow: 0 0 0 2px var(--px-border-mid), 0 0 0 4px var(--px-border-outer);
+}
+
+.qloc-info {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.qloc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.qloc-status.place {
+  color: #7ee3ff;
+}
+
+.qloc-status.field {
+  color: #9bfbc0;
+}
+
+.qloc-status.idle {
+  color: var(--text-secondary);
+}
+
+.qloc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Saved Place Context Banner & Cards */
+.field-zone-banner.place-mode {
+  background: rgba(14, 30, 44, 0.9);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.field-zone-banner.place-mode .field-zone-pill {
+  color: #7ee3ff;
+}
+
+.bounty-card.kind-place {
+  background: rgba(14, 24, 36, 0.92);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--px-border-outer);
+}
+
+.bounty-origin-tag.place {
+  background: rgba(24, 72, 102, 0.85);
+  color: #a8ebff;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Saved Places Configuration Rows (Settings) */
+.saved-place-row {
+  padding: 10px;
+  margin-bottom: 9px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+}
+
+.saved-place-row.configured {
+  box-shadow: 0 0 0 2px #369e5a;
+}
+
+.saved-place-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.saved-place-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.saved-place-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.saved-place-row.configured .saved-place-meta {
+  color: #86f7a8;
+}
+
+.saved-place-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.saved-place-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.saved-place-radius {
+  width: auto !important;
+  padding: 5px 8px !important;
+  font-size: 11.5px !important;
+}
+
+
 
 
 

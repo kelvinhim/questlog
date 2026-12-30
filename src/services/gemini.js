@@ -255,9 +255,18 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
     .join("；");
 
   const activeZone = fieldZone || state?.bountyState?.fieldZone || null;
-  const zoneHint = activeZone
-    ? `用戶目前正身處／掃描區域：${activeZone.name}（${activeZone.district || ""}），第 4 張奇遇任務可加入貼合該區氛圍嘅室外或室內探索小委託。`
-    : "";
+  let zoneHint = "";
+  if (activeZone?.isSavedPlace) {
+    if (activeZone.placeKey === "home") {
+      zoneHint = "用戶目前身處【屋企】：切勿推薦室外探索任務！請全部設計適合喺屋企即刻做到嘅微任務（護肩伸展、執檯／摺衫、備餐、閱讀 5 頁、輕鬆減壓）。";
+    } else if (activeZone.placeKey === "parents") {
+      zoneHint = "用戶目前身處【爸媽屋企】：切勿推薦室外旅遊探索！請推薦適合喺爸媽屋企做嘅微任務（帶狗狗散步、陪爸媽傾計、順手幫屋企處理小事）。";
+    } else if (activeZone.placeKey === "office") {
+      zoneHint = "用戶目前身處【公司返工】：切勿推薦室外探索或居家家務！請推薦適合返工空檔 3–5 分鐘做到嘅微任務（飲水護頸、清數碼雜訊、規劃今晚放工路線）。";
+    }
+  } else if (activeZone) {
+    zoneHint = `用戶目前正身處室外探索區域：${activeZone.name}（${activeZone.district || ""}），第 4 張奇遇任務可加入貼合該區氛圍嘅室外或室內探索小委託。`;
+  }
 
   const systemPrompt = [
     "你係 QuestLog 公會委託板嘅微任務發布官（用自然香港廣東話）。",

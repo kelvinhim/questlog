@@ -359,7 +359,8 @@ export function requestCurrentLocation() {
 }
 
 /**
- * Generates 2 weather-aware Field Encounter quests for the detected Hong Kong zone.
+ * Generates 2 weather-aware Field Encounter quests for the detected Hong Kong zone
+ * (ONLY used when the user is genuinely exploring outdoors, NOT at home/parents/office).
  */
 export function buildFieldEncounterBounties(zone, { weather = null } = {}) {
   if (!zone) return [];
@@ -386,3 +387,204 @@ export function buildFieldEncounterBounties(zone, { weather = null } = {}) {
     badge: `探索奇遇 · ${zone.name}`,
   }));
 }
+
+// ==========================================
+// Personal Saved Places (Home / Parents / Office)
+// Prevents triggering "Outdoor Exploration" when at daily routine locations,
+// and spawns tailored location-appropriate quests instead!
+// ==========================================
+export const SAVED_PLACE_DEFS = [
+  {
+    key: "home",
+    name: "屋企",
+    enName: "Home",
+    icon: "home",
+    hint: "喺屋企時唔會出室外探索，改為推薦居家內務、護肩伸展、閱讀或備餐微委託。",
+    quests: [
+      {
+        title: "做 10 分鐘肩關節活動度＋胸椎伸展",
+        desc: "喺屋企輕鬆拉鬆肩頸，保護訓練狀態又易入睡。",
+        stat: "STR",
+        xp: 12,
+        durationMin: 10,
+      },
+      {
+        title: "10 分鐘執好書檯／摺好一轉衫",
+        desc: "趁喺屋企順手清走視覺雜亂，維持內務 VIT 保鮮期。",
+        stat: "VIT",
+        xp: 12,
+        durationMin: 10,
+      },
+      {
+        title: "將聽朝出門口要帶嘅裝備預先放喺玄關",
+        desc: "水樽、耳機、鎖匙、運動衫擺齊，聽朝 0 阻力出門。",
+        stat: "VIT",
+        xp: 8,
+        durationMin: 5,
+      },
+      {
+        title: "臨瞓前讀 10 分鐘書（只需 4–5 頁即止）",
+        desc: "喺屋企靜落嚟讀幾頁，輕鬆補滿 INT。",
+        stat: "INT",
+        xp: 12,
+        durationMin: 10,
+      },
+    ],
+  },
+  {
+    key: "parents",
+    name: "爸媽屋企",
+    enName: "Parents",
+    icon: "users",
+    hint: "喺爸媽屋企時唔會出室外探索，改為推薦探狗散步、陪屋企人傾計同生活照料委託。",
+    quests: [
+      {
+        title: "帶狗狗落街散步 15 分鐘＋影張靚相",
+        desc: "陪狗狗放電兼放空個腦，順便為 Day One 留素材。",
+        stat: "CHA",
+        xp: 15,
+        durationMin: 15,
+      },
+      {
+        title: "放低手機同爸媽輕鬆傾 10 分鐘近況",
+        desc: "專心傾計食飯，提升人情溫度與 CHA 保鮮期。",
+        stat: "CHA",
+        xp: 12,
+        durationMin: 10,
+      },
+      {
+        title: "順手幫爸媽屋企睇下有冇日用品／電腦手機要幫手搞",
+        desc: "5 分鐘解決一件小麻煩，貼心又零負擔。",
+        stat: "VIT",
+        xp: 10,
+        durationMin: 5,
+      },
+    ],
+  },
+  {
+    key: "office",
+    name: "公司",
+    enName: "Office",
+    icon: "terminal",
+    hint: "喺公司時唔會出室外探索，改為推薦返工空檔 3–5 分鐘護頸補水、清信箱同放工順路規劃。",
+    quests: [
+      {
+        title: "起身裝一大杯水＋轉 3 分鐘肩頸放鬆",
+        desc: "避免長坐僵硬，3 分鐘即刻提神兼保護肩關節。",
+        stat: "STR",
+        xp: 6,
+        durationMin: 3,
+      },
+      {
+        title: "用 5 分鐘清走 10 封個人無用推廣 Email／未讀雜訊",
+        desc: "趁返工空檔順手減輕數碼雜訊，放工唔使再睇。",
+        stat: "INT",
+        xp: 8,
+        durationMin: 5,
+      },
+      {
+        title: "用 3 分鐘決定今晚收工去 Gym、買餸定直接返屋企休整",
+        desc: "收工前定好今晚 1 件事，放工唔使再靠意志力諗。",
+        stat: "VIT",
+        xp: 6,
+        durationMin: 3,
+      },
+    ],
+  },
+];
+
+export function createDefaultSavedPlaces() {
+  return {
+    home: { name: "屋企", lat: null, lng: null, radiusM: 250, zoneLabel: "" },
+    parents: { name: "爸媽屋企", lat: null, lng: null, radiusM: 250, zoneLabel: "" },
+    office: { name: "公司", lat: null, lng: null, radiusM: 250, zoneLabel: "" },
+  };
+}
+
+export function normalizeSavedPlaces(raw) {
+  const base = createDefaultSavedPlaces();
+  if (!raw || typeof raw !== "object") return base;
+  const out = {};
+  for (const def of SAVED_PLACE_DEFS) {
+    const incoming = raw[def.key] || {};
+    const lat = typeof incoming.lat === "number" && Number.isFinite(incoming.lat) ? incoming.lat : null;
+    const lng = typeof incoming.lng === "number" && Number.isFinite(incoming.lng) ? incoming.lng : null;
+    out[def.key] = {
+      name: def.name,
+      lat,
+      lng,
+      radiusM: Math.max(100, Math.min(800, Number(incoming.radiusM) || 250)),
+      zoneLabel: String(incoming.zoneLabel || ""),
+    };
+  }
+  return out;
+}
+
+/**
+ * Checks if live GPS coordinates fall inside any configured Personal Saved Place
+ * (Home / Parents' Home / Office). Returns the closest matching place or null.
+ */
+export function matchSavedPlace(lat, lng, savedPlaces = {}) {
+  let best = null;
+  let bestMeters = Infinity;
+
+  for (const def of SAVED_PLACE_DEFS) {
+    const cfg = savedPlaces?.[def.key];
+    if (!cfg || typeof cfg.lat !== "number" || typeof cfg.lng !== "number") continue;
+    const distMeters = Math.round(haversineKm(lat, lng, cfg.lat, cfg.lng) * 1000);
+    const radiusM = Math.max(100, Math.min(800, Number(cfg.radiusM) || 250));
+    if (distMeters <= radiusM && distMeters < bestMeters) {
+      bestMeters = distMeters;
+      best = {
+        key: def.key,
+        name: def.name,
+        enName: def.enName,
+        icon: def.icon,
+        distanceM: distMeters,
+        zoneLabel: cfg.zoneLabel || "",
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Builds 2–3 tailored micro-quests for a Personal Saved Place (Home / Parents / Office)
+ * instead of outdoor exploration quests.
+ */
+export function buildPlaceContextBounties(placeKey, { weather = null, seedOffset = 0 } = {}) {
+  const def = SAVED_PLACE_DEFS.find((p) => p.key === placeKey);
+  if (!def) return [];
+  const todayStr = getHKDateStr();
+  const list = def.quests || [];
+  const isRaining = Boolean(weather?.rainRisk);
+
+  // If raining at parents' home, prioritize indoor family quests before dog walk
+  const ordered =
+    placeKey === "parents" && isRaining
+      ? [...list.slice(1), list[0]]
+      : list;
+
+  const picked = [];
+  for (let i = 0; i < Math.min(2, ordered.length); i += 1) {
+    const q = ordered[(i + seedOffset) % ordered.length];
+    picked.push({
+      id: `place-${placeKey}-${todayStr}-${i}`,
+      kind: "fresh",
+      isMicro: true, // Home/Parents/Office routine micro-quests respect the daily micro-XP cap
+      isFieldQuest: false,
+      placeKey,
+      title: q.title,
+      description: q.desc,
+      stat: q.stat,
+      rank: q.xp >= 11 ? "C" : "D",
+      xp: q.xp,
+      gold: Math.max(3, Math.round(q.xp * 0.5)),
+      staminaCost: q.durationMin >= 15 ? 1 : 0,
+      durationMin: q.durationMin,
+      badge: `${def.name}專屬 · ${q.durationMin}分鐘`,
+    });
+  }
+  return picked;
+}
+

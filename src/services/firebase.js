@@ -22,6 +22,17 @@ let auth = null;
 let currentUser = null;
 let unsubscribeAuth = null;
 
+/**
+ * Optional public Firebase Web Client Config (public project identifiers protected by
+ * Firebase Auth + UID-isolated Firestore Security Rules). Once populated, fresh iPhone
+ * Home Screen PWAs auto-connect to Firebase without re-pasting config!
+ */
+export const DEFAULT_FIREBASE_CONFIG = null;
+
+export function hasDefaultFirebaseConfig() {
+  return Boolean(DEFAULT_FIREBASE_CONFIG?.apiKey && DEFAULT_FIREBASE_CONFIG?.projectId);
+}
+
 export function isIOSStandalonePWA() {
   if (typeof window === "undefined") return false;
   const ua = window.navigator?.userAgent || "";
@@ -65,7 +76,8 @@ export function getFirebaseStatus() {
 }
 
 export async function initFirebaseService(rawConfig, onUserChange) {
-  if (!rawConfig) {
+  const effectiveRaw = rawConfig && String(rawConfig).trim() ? rawConfig : DEFAULT_FIREBASE_CONFIG;
+  if (!effectiveRaw) {
     setServiceHealth("firebase", "idle", "未設定（本機模式）");
     onUserChange?.(null);
     return false;
@@ -73,7 +85,7 @@ export async function initFirebaseService(rawConfig, onUserChange) {
 
   const t0 = performance.now();
   try {
-    const fbCfg = parseFirebaseConfig(rawConfig);
+    const fbCfg = parseFirebaseConfig(effectiveRaw);
     if (!fbCfg?.apiKey || !fbCfg?.projectId) {
       throw new Error("缺少 apiKey 或 projectId 欄位。");
     }
