@@ -10,6 +10,20 @@
 import { compileMemoryContext, computeStatStatus } from "../domain/state.js";
 import { getHKDateStr, getHKDateTimeStr } from "../utils/date.js";
 import { apiRequest, recordDiag, setServiceHealth } from "./diagnostics.js";
+import { getHKCalendarContext } from "./hkCalendar.js";
+import { buildManUtdPromptContext } from "./manUtd.js";
+import { buildWeatherPromptContext } from "./weather.js";
+
+function buildLiveIntelContext(liveIntel = {}) {
+  const cal = liveIntel.calendar || getHKCalendarContext();
+  return [
+    cal.promptContext,
+    buildWeatherPromptContext(liveIntel.weather),
+    buildManUtdPromptContext(liveIntel.mufc),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_MODEL_OPTIONS = [
@@ -187,8 +201,9 @@ export async function reviewTasksWithAI(tasks, { config, state, existingCategori
  * Generates a warm, cohesive, natural-day Day One journal summary from today's HKT activities
  * (NOT verbatim quotes!).
  */
-export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, config }) {
+export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, config, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
+  const intelBlock = buildLiveIntelContext(liveIntel);
   const logLines = todayLogs.length
     ? todayLogs.map((l) => `- [${l.time}] (${l.kind || "log"}${l.stat ? `/${l.stat}` : ""}) ${l.text}`).join("\n")
     : "（今日未有完成特定委託或輸入語音紀錄）";
@@ -197,9 +212,10 @@ export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, confi
     "請為用戶撰寫一篇可以直接存檔入 Day One 嘅每日總結日記（香港書面語帶少許自然口語感、第一人稱「我」、真誠克制、唔好浮誇）。",
     "嚴格規則：",
     "1. 絕對唔好逐句照抄用戶講過嘅原句做清單，要將全日發生的事、完成過嘅任務（或冇做任務嘅休整狀態）同碎片想法融合成自然流暢嘅總結段落。",
-    "2. 控制喺 120–220 字左右，可分 2–3 小段，最後附一句簡短嘅明日溫和展望。",
+    "2. 控制喺 120–220 字左右，可分 2–3 小段，最後附一句簡短嘅明日溫和展望（可自然呼應聽日係咪放假／天氣／曼聯賽事）。",
     `日期：${todayStr}（香港時間）`,
     `角色狀態：LVL ${state.level}，剩餘行動力 ${state.stamina}/${state.maxStamina}`,
+    `\n${intelBlock}`,
     `\n用戶長期背景：\n${memoryBlock}`,
     `\n今日自然日內的所有活動與碎片紀錄：\n${logLines}`,
   ].join("\n");
@@ -225,11 +241,12 @@ export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, confi
 }
 
 /**
- * Generates 3 fresh / serendipity RPG Guild Bounty suggestions tailored to the user's memory
- * and decayed stats (including 1 totally fresh wildcard idea!).
+ * Generates 3 fresh / serendipity RPG Guild Bounty suggestions tailored to the user's memory,
+ * HK calendar/holidays, weather, Man Utd fixtures, and decayed stats.
  */
-export async function generateAiBounties({ state, collectionTasks = [], config }) {
+export async function generateAiBounties({ state, collectionTasks = [], config, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
+  const intelBlock = buildLiveIntelContext(liveIntel);
   const statLines = Object.entries(state.stats || {})
     .map(([k, s]) => {
       const info = computeStatStatus(s);
@@ -239,15 +256,16 @@ export async function generateAiBounties({ state, collectionTasks = [], config }
 
   const systemPrompt = [
     "你係 QuestLog 公會委託板嘅任務發布官（用自然香港廣東話）。",
-    "今日用戶行程較鬆動，請提供 3 張全新、低阻力且有趣嘅「公會懸賞委託」：",
-    "- 第 1 張：針對用戶目前最需要補充或衰減緊嘅主屬性（貼合平日早出晚歸體力）。",
-    "- 第 2 張：根據用戶興趣、生活習慣或最近狀態推薦嘅生活小推進。",
+    "請參考今日係工作日定香港公眾假期／週末、今日香港天氣（落雨避免戶外）、以及有冇曼聯賽事，提供 3 張全新、低阻力且有趣嘅「公會懸賞委託」：",
+    "- 第 1 張：針對用戶目前最需要補充或衰減緊嘅主屬性（貼合今日係返工定放假嘅體力）。",
+    "- 第 2 張：根據用戶興趣、生活習慣、公眾假期連假準備或天氣推薦嘅生活小推進。",
     "- 第 3 張：完全跳出日常框架嘅「奇遇懸賞」（可以係完全唔關平時公事嘅新鮮體驗／微探索／輕鬆好玩任務）。",
     "回傳純 JSON Object：{\"bounties\": [ { \"title\": \"20字內具體行動\", \"description\": \"35字內吸引人嘅說明\", \"stat\": \"STR|INT|VIT|CHA\", \"rank\": \"B|C|D\", \"xp\": 20-55, \"gold\": 10-30, \"staminaCost\": 0|1|2, \"tag\": \"4字標籤如奇遇探索\" } ] }",
   ].join("\n");
 
   const userPrompt = [
-    `日期：${getHKDateStr()}，剩餘行動力：${state.stamina}/${state.maxStamina}`,
+    intelBlock,
+    `剩餘行動力：${state.stamina}/${state.maxStamina}`,
     `屬性現況：${statLines}`,
     `現有無期限清單數量：${collectionTasks.length}`,
     `\n用戶長期記憶：\n${memoryBlock}`,
@@ -298,8 +316,9 @@ export async function generateAiBounties({ state, collectionTasks = [], config }
   return results;
 }
 
-export async function runScheduledOverviewAndMemoryReview({ slot, state, organized, config }) {
+export async function runScheduledOverviewAndMemoryReview({ slot, state, organized, config, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
+  const intelBlock = buildLiveIntelContext(liveIntel);
   const statLines = Object.entries(state.stats || {})
     .map(([k, s]) => {
       const info = computeStatStatus(s);
@@ -326,12 +345,12 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
 
   const systemPrompt = [
     "你係用戶專屬嘅 8-Bit RPG 戰術參謀同記憶整理師（用自然精簡香港廣東話）。",
-    "任務：根據用戶嘅長期記憶檔案、近期日常紀錄（logs）、任務狀態同四大屬性衰減，做一次深度但精簡嘅覆盤，並從 day-to-day 輸入提煉值得長期記住嘅個人規律。",
+    "任務：結合今日香港日期／星期幾／公眾假期連假、香港天氣、曼聯賽程、長期記憶檔案、近期日常紀錄同四大屬性衰減，做一次精準貼地嘅覆盤與行程安排建議，並提煉值得長期記住嘅新個人規律。",
     "回傳純 JSON Object：",
     "{",
     "  \"headline\": \"12字內精簡標題\",",
     "  \"summary\": \"2-3 句客觀點評目前進度、體力節奏同屬性盲點\",",
-    "  \"recommendations\": [\"具體可執行建議 1\", \"建議 2\", \"建議 3\"],",
+    "  \"recommendations\": [\"具體可執行建議 1（配合工作日／公眾假期／天氣／曼聯比賽）\", \"建議 2\", \"建議 3\"],",
     "  \"cleanupSuggestions\": [\"如發現過期或低價值任務，提出清理／改期建議（最多 2 條）\"],",
     "  \"recentFocusUpdate\": \"一句更新近期焦點（如無需改動填 null）\",",
     "  \"newInsights\": [\"從近期行為歸納出嘅新個人規律（每條 25 字內，切勿重複，最多 2 條）\"]",
@@ -340,6 +359,7 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
 
   const userPrompt = [
     `覆盤類型：${slotTitle}（香港時間 ${getHKDateTimeStr()}）`,
+    intelBlock,
     `角色狀態：LVL ${state.level}，今日剩餘行動力 ${state.stamina}/${state.maxStamina}，金幣 ${state.gold}`,
     `屬性狀態：${statLines}`,
     `\n=== 現有長期記憶 ===\n${memoryBlock}`,
@@ -407,8 +427,9 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
   return briefing;
 }
 
-export async function sendCommanderMessage(inputText, { config, tasks, state }) {
+export async function sendCommanderMessage(inputText, { config, tasks, state, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
+  const intelBlock = buildLiveIntelContext(liveIntel);
   const taskSummary = tasks
     .slice(0, 20)
     .map((t) => `[${t._rpg?.rank || "C"}/${t._rpg?.stat || "INT"}] ${t.content}${t._dueDate ? ` (${t._dueDate})` : ""}`)
@@ -416,12 +437,14 @@ export async function sendCommanderMessage(inputText, { config, tasks, state }) 
 
   const prompt = [
     "你係用戶嘅個人 8-Bit RPG 生活指揮官（用自然香港廣東話、精簡直接、熟悉用戶作息同偏好）。",
+    "安排行程同建議時，必須考慮今日香港日期、星期幾、即將來臨嘅香港公眾假期／連假、今日天氣，以及用戶作為曼聯球迷嘅比賽日節奏。",
     `角色狀態：LVL ${state.level}，今日剩餘行動力 ${state.stamina}/${state.maxStamina}。`,
+    `\n${intelBlock}`,
     `\n${memoryBlock}`,
     `\n目前個人任務：${taskSummary || "暫無"}`,
     `用戶剛才講：「${inputText}」`,
     "回覆指引：",
-    "1. 結合你對用戶嘅認識，簡短有力回應（3–5 句內）。",
+    "1. 結合即時香港日曆／假期／天氣／曼聯賽程同你對用戶嘅認識，簡短有力回應（3–5 句內）。",
     "2. 如用戶提到明確日期/時間要加行程，另起一行輸出：[FANTASTICAL:自然語言日程描述]",
     "3. 如用戶明確想新增個人待辦任務去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
     "4. 如用戶透露咗值得長期記住嘅新習慣、身體狀況、作息變化或個人偏好，另起一行輸出：[MEMORY_NOTE:25字內精簡記憶條目]",

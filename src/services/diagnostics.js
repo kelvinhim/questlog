@@ -14,6 +14,8 @@ const health = {
   todoist: { status: "idle", detail: "示範模式" },
   gemini: { status: "idle", detail: "未設定" },
   vault: { status: "idle", detail: "本機模式" },
+  weather: { status: "idle", detail: "載入中" },
+  mufc: { status: "idle", detail: "載入中" },
 };
 
 let entries = [];

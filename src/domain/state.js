@@ -45,11 +45,11 @@ export const DEFAULT_CATEGORY_RULES = [
 
 export const DEFAULT_MEMORY_PROFILE = {
   routines:
-    "平日早出晚歸：約 09:00 起身、10:00 返工、19:00 收工、20:00 後返到屋企，晚間體力偏低；週末較有彈性。",
+    "平日早出晚歸：約 09:00 起身、10:00 返工、19:00 收工、20:00 後返到屋企，晚間體力偏低；週末及香港公眾假期較有彈性。",
   habitsAndGoals:
-    "1. 減脂與體能（每週 3–5 次 Gym／球類，特別留意肩關節保護）\n2. 定期返父母屋企探狗散步\n3. 生活內務（洗衫、煮飯帶飯、執屋）唔拖延\n4. 閱讀《伊利亞德》與新工具研究",
+    "1. 減脂與體能（每週 3–5 次 Gym／球類，特別留意肩關節保護）\n2. 定期返父母屋企探狗散步\n3. 生活內務（洗衫、煮飯帶飯、執屋）唔拖延\n4. 閱讀《伊利亞德》與新工具研究\n5. 曼聯 (Manchester United) 球迷，留意英超／歐聯／盃賽賽程",
   preferences:
-    "廣東話精簡直接、唔好囉嗦；平日晚間優先推薦 1–2 件高回報低阻力任務；Todoist 只處理個人項目，絕對唔郁 EMTMENA／MENA 共享工作專案。",
+    "廣東話精簡直接、唔好囉嗦；平日晚間優先推薦 1–2 件高回報低阻力任務；安排行程需配合香港公眾假期同週末節奏；有曼聯比賽日可預留放鬆睇波時間；Todoist 只處理個人項目，絕對唔郁 EMTMENA／MENA 共享工作專案。",
   recentFocus:
     "建立低阻力個人 RPG 節奏，清理積壓舊清單，令 AI 越用越了解日常習慣。",
   learnedInsights: [
@@ -57,7 +57,13 @@ export const DEFAULT_MEMORY_PROFILE = {
       id: "seed-1",
       date: getHKDateStr(),
       source: "初始設定",
-      text: "平日放工返屋企已超過晚上 8 點，高耗能任務宜提早排喺收工順路（如 Gym）或週末。",
+      text: "平日放工返屋企已超過晚上 8 點，高耗能任務宜提早排喺收工順路（如 Gym）或週末／公眾假期。",
+    },
+    {
+      id: "seed-mufc",
+      date: getHKDateStr(),
+      source: "個人興趣",
+      text: "曼聯（Manchester United）球迷：會留意曼聯英超及盃賽香港開波時間，比賽日適合安排輕鬆睇波。",
     },
   ],
 };
@@ -210,12 +216,25 @@ export function normalizeState(raw) {
   }
 
   const incomingMp = raw.memoryProfile || {};
+  const mergedInsights = Array.isArray(incomingMp.learnedInsights)
+    ? incomingMp.learnedInsights.slice(0, 25)
+    : structuredClone(DEFAULT_MEMORY_PROFILE.learnedInsights);
+
+  // Gently record Manchester United fandom for existing v1-v4 users once
+  const allMemText = `${incomingMp.habitsAndGoals || ""} ${incomingMp.preferences || ""} ${mergedInsights.map((i) => i.text).join(" ")}`;
+  if (!/曼聯|manchester united|mufc/i.test(allMemText)) {
+    mergedInsights.unshift({
+      id: "seed-mufc",
+      date: todayHK,
+      source: "個人興趣",
+      text: "曼聯（Manchester United）球迷：會留意曼聯英超及盃賽香港開波時間，比賽日適合安排輕鬆睇波。",
+    });
+  }
+
   merged.memoryProfile = {
     ...structuredClone(DEFAULT_MEMORY_PROFILE),
     ...incomingMp,
-    learnedInsights: Array.isArray(incomingMp.learnedInsights)
-      ? incomingMp.learnedInsights.slice(0, 25)
-      : structuredClone(DEFAULT_MEMORY_PROFILE.learnedInsights),
+    learnedInsights: mergedInsights.slice(0, 25),
   };
 
   const incomingSched = raw.aiSchedule || {};

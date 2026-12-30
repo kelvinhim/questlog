@@ -50,11 +50,13 @@ import {
   synthesizeDayOneWithAI,
   testGeminiConnection,
 } from "./services/gemini.js";
+import { getHKCalendarContext } from "./services/hkCalendar.js";
 import {
   buildFantasticalUrl,
   openDayOneEntry,
   processDeepLinkOnce,
 } from "./services/integrations.js";
+import { fetchManUtdIntel } from "./services/manUtd.js";
 import {
   closeTodoistTask,
   createTodoistTask,
@@ -64,6 +66,7 @@ import {
   testTodoistConnection,
 } from "./services/todoist.js";
 import { decryptSecrets, encryptSecrets } from "./services/vault.js";
+import { fetchHKWeather } from "./services/weather.js";
 import { icon } from "./ui/icons.js";
 import { renderBountyBoard } from "./ui/renderBounties.js";
 import { renderHud } from "./ui/renderHud.js";
@@ -77,6 +80,7 @@ import {
 } from "./ui/renderLogAndSettings.js";
 import { getQuickHabitById, renderStatsPage } from "./ui/renderStats.js";
 import { renderQuestBoard } from "./ui/renderTasks.js";
+import { renderTopIntel } from "./ui/renderTopIntel.js";
 import { escapeHtml, getHKDateStr, getHKDateTimeStr } from "./utils/date.js";
 
 let state = loadLocalState();
@@ -92,6 +96,14 @@ let acceptingBountyId = null;
 let pendingDueSlot = null;
 let toastTimer = null;
 
+const liveIntel = {
+  calendar: getHKCalendarContext(),
+  weather: null,
+  weatherLoading: false,
+  mufc: null,
+  mufcLoading: false,
+};
+
 const uiState = {
   activeTab: "today",
   activeSubtab: "today",
@@ -100,6 +112,7 @@ const uiState = {
   typeFilter: "ALL",
   tagFilter: "ALL",
   bountyExpanded: null, // null = auto (open when today <= 3)
+  mufcExpanded: false,
   confirmDeleteId: null,
   groupOpenState: {},
   groupExpandAll: {},
@@ -250,6 +263,42 @@ function renderScheduleBanner() {
   banner.classList.add("visible");
 }
 
+function renderTopIntelBar() {
+  liveIntel.calendar = getHKCalendarContext();
+  renderTopIntel({
+    container: $("topIntelBar"),
+    calendar: liveIntel.calendar,
+    weather: liveIntel.weather,
+    weatherLoading: liveIntel.weatherLoading,
+    mufc: liveIntel.mufc,
+    mufcLoading: liveIntel.mufcLoading,
+    mufcExpanded: uiState.mufcExpanded,
+  });
+}
+
+async function refreshLiveIntel({ force = false, notify = false } = {}) {
+  liveIntel.calendar = getHKCalendarContext();
+  liveIntel.weatherLoading = true;
+  liveIntel.mufcLoading = true;
+  renderTopIntelBar();
+
+  const [weatherRes, mufcRes] = await Promise.allSettled([
+    fetchHKWeather({ force }),
+    fetchManUtdIntel({ force }),
+  ]);
+
+  liveIntel.weatherLoading = false;
+  liveIntel.mufcLoading = false;
+  if (weatherRes.status === "fulfilled" && weatherRes.value) {
+    liveIntel.weather = weatherRes.value;
+  }
+  if (mufcRes.status === "fulfilled" && mufcRes.value) {
+    liveIntel.mufc = mufcRes.value;
+  }
+  renderTopIntelBar();
+  if (notify) showToast("已更新香港天氣、假期與曼聯賽程");
+}
+
 function renderAll() {
   const todayHK = getHKDateStr();
   if (state.lastStaminaResetDate !== todayHK) {
@@ -265,6 +314,7 @@ function renderAll() {
   const organized = getOrganizedQuests();
   const todayCount = organized.buckets.today.length;
 
+  renderTopIntelBar();
   renderHud($("hudCard"), { state, user });
   renderScheduleBanner();
   renderQuestBoard({
@@ -680,6 +730,7 @@ async function handleGenerateAiBounties() {
       state,
       collectionTasks: organized.buckets.collections || [],
       config,
+      liveIntel,
     });
     state.bountyState.aiBounties = generated;
     uiState.bountyExpanded = true;
@@ -712,6 +763,7 @@ async function handleAiDayOneSummary() {
       todayLogs,
       todayStr,
       config,
+      liveIntel,
     });
     if (!state.dayOneDrafts) state.dayOneDrafts = {};
     state.dayOneDrafts[todayStr] = {
@@ -823,6 +875,7 @@ async function runAiOverview(slotOverride = null, { switchToLog = true } = {}) {
       state,
       organized,
       config,
+      liveIntel,
     });
 
     state.aiBriefings = [briefing, ...(state.aiBriefings || [])].slice(0, 15);
@@ -908,6 +961,7 @@ async function handleSendCommander() {
       config,
       tasks: organized.all,
       state,
+      liveIntel,
     });
 
     replyBox.textContent = res.reply;
@@ -1498,6 +1552,11 @@ function bindEvents() {
       openCategoryModal();
     } else if (action === "close-category-modal") {
       closeCategoryModal();
+    } else if (action === "refresh-intel") {
+      await refreshLiveIntel({ force: true, notify: true });
+    } else if (action === "toggle-mufc-drawer") {
+      uiState.mufcExpanded = !uiState.mufcExpanded;
+      renderTopIntelBar();
     } else if (action === "delete-category-rule") {
       const rid = target.dataset.ruleId;
       state.categoryRules = state.categoryRules.filter((r) => r.id !== rid);
@@ -1521,6 +1580,7 @@ function bindEvents() {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
+      refreshLiveIntel({ force: false, notify: false });
       checkScheduledAiOverview();
     }
   });
@@ -1601,6 +1661,9 @@ async function bootstrap() {
     health: getHealthSnapshot(),
   });
   renderAll();
+
+  // Load HK Weather + Manchester United live fixtures in background immediately
+  refreshLiveIntel({ force: false, notify: false });
 
   try {
     await initFirebaseFlow();

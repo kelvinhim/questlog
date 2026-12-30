@@ -2033,3 +2033,283 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================
+   v5 Additions: Top Tactical Intel Bar (HK Calendar + Weather + MUFC)
+   ============================================ */
+
+.intel-box {
+  background: var(--bg-surface);
+  box-shadow: var(--px-frame);
+  padding: 10px 12px;
+  margin-bottom: 16px;
+}
+
+.intel-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.intel-date-col {
+  min-width: 0;
+  flex: 1;
+}
+
+.intel-date-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.intel-date-num {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.intel-weekday {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.intel-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.intel-badge.workday {
+  background: var(--bg-surface-3);
+  color: var(--text-secondary);
+}
+
+.intel-badge.weekend {
+  background: #0d241c;
+  color: var(--ok);
+  box-shadow: 0 0 0 1px var(--ok-dark);
+}
+
+.intel-badge.holiday {
+  background: #2b2008;
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 1px var(--px-border-gold);
+}
+
+.intel-holiday-sub {
+  font-size: 11px;
+  color: var(--gold-bright);
+  margin-top: 3px;
+}
+
+.intel-weather-col {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.intel-weather-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+}
+
+.intel-weather-icon {
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.intel-weather-icon.sun { color: var(--gold-bright); }
+.intel-weather-icon.rain { color: var(--accent); }
+.intel-weather-icon.storm { color: var(--warn); }
+
+.intel-temp {
+  font-family: var(--font-pixel);
+  font-size: 9.5px;
+  color: var(--text-primary);
+}
+
+.intel-cond {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.intel-hum {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.intel-weather-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.intel-refresh-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: var(--bg-surface-2);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.intel-refresh-btn:hover {
+  color: var(--accent);
+}
+
+.intel-forecast-line {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+.intel-warning-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 5px 8px;
+  background: #2b0f14;
+  box-shadow: 0 0 0 1px var(--px-border-err);
+  color: #ffc2c2;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Manchester United 8-Bit Matchday Strip */
+.mufc-strip {
+  margin-top: 9px;
+  padding: 8px 10px 8px 12px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  border-left: 4px solid #da020e;
+}
+
+.mufc-strip.is-soon {
+  box-shadow: 0 0 0 2px rgba(218, 2, 14, 0.7);
+  background: #1a0f14;
+}
+
+.mufc-toggle {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.mufc-toggle[aria-expanded="false"] .chevron {
+  transform: rotate(-90deg);
+}
+
+.mufc-top-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mufc-crest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  padding: 2px 6px;
+  background: #da020e;
+  color: #fff6d6;
+}
+
+.mufc-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  background: var(--bg-surface-3);
+  color: var(--text-secondary);
+}
+
+.mufc-tag.soon {
+  background: #2b2008;
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 1px var(--px-border-gold);
+}
+
+.mufc-tag.live {
+  background: #da020e;
+  color: #ffffff;
+}
+
+.mufc-last {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.mufc-last.outcome-W { color: var(--ok); }
+.mufc-last.outcome-L { color: var(--err); }
+.mufc-last.outcome-D { color: var(--warn); }
+
+.mufc-match-line {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-top: 5px;
+  line-height: 1.4;
+}
+
+.mufc-text {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-left: 8px;
+}
+
+.mufc-drawer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 2px dashed var(--bg-surface-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mufc-drawer-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+}
+
+.mufc-fixture-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  flex-wrap: wrap;
+}
+
+.mufc-comp-pill {
+  font-size: 10px;
+  padding: 1px 5px;
+  background: var(--bg-surface-2);
+  color: var(--accent);
+}

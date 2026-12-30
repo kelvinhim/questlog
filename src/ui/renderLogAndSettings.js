@@ -14,6 +14,8 @@ const HEALTH_LABELS = {
   todoist: "Todoist v1",
   gemini: "Gemini AI",
   vault: "加密保險庫",
+  weather: "香港天文台",
+  mufc: "曼聯賽程",
 };
 
 export function renderAiBriefingsList(container, briefings = []) {
