@@ -18,7 +18,9 @@
 const WORKER_URL = "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev";
 const BRIDGE_TOKEN = "YOUR_OWN_SECRET_BRIDGE_TOKEN";
 const DAYS_AHEAD = 3;
-const MAX_STARRED_EMAILS = 15;
+const MAX_STARRED_EMAILS = 25;
+// Gmail 預設按「最新有活動／最新收發」排序；如需同步超過 30 日嘅全部星標郵件，可將下方改為 "is:starred"
+const STARRED_GMAIL_QUERY = "is:starred newer_than:30d";
 
 function syncWorkGoogleReadOnly() {
   const props = PropertiesService.getScriptProperties();
@@ -56,8 +58,8 @@ function syncWorkGoogleReadOnly() {
     });
   }
 
-  // 2. Read-Only Starred / Pinned Gmail Threads ONLY (strictly zero reply/send/modify calls)
-  const threads = GmailApp.search("is:starred newer_than:14d", 0, MAX_STARRED_EMAILS);
+  // 2. Read-Only Starred / Pinned Gmail Threads ONLY (strictly zero write calls)
+  const threads = GmailApp.search(STARRED_GMAIL_QUERY, 0, MAX_STARRED_EMAILS);
   const starredEmails = [];
 
   for (var j = 0; j < threads.length; j++) {

@@ -191,7 +191,7 @@ export function compileBridgeSnapshot(rawFeed, now = new Date()) {
       snippet: String(m.snippet || "").trim(),
       url: String(m.url || `https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(m.threadId)}`),
     }))
-    .slice(0, 20);
+    .slice(0, 25);
 
   return {
     updatedAt: rawFeed?.updatedAt || new Date().toISOString(),
@@ -331,7 +331,9 @@ export function buildWorkAppsScriptCode(bridgeUrl = "", bridgeToken = "") {
 const WORKER_URL = ${JSON.stringify(cleanUrl)};
 const BRIDGE_TOKEN = ${JSON.stringify(cleanTok)};
 const DAYS_AHEAD = 3;
-const MAX_STARRED_EMAILS = 15;
+const MAX_STARRED_EMAILS = 25;
+// 按最新有活動時間排序；如果想同步超過 30 日嘅全部星標郵件，改為 "is:starred"
+const STARRED_GMAIL_QUERY = "is:starred newer_than:30d";
 
 function syncWorkGoogleReadOnly() {
   const now = new Date();
@@ -357,8 +359,8 @@ function syncWorkGoogleReadOnly() {
     });
   }
 
-  // 嚴格只讀已加星號郵件（完全無 sendEmail / reply / modify）
-  const threads = GmailApp.search("is:starred newer_than:14d", 0, MAX_STARRED_EMAILS);
+  // 嚴格只讀已加星號郵件（完全無寫入或回覆呼叫）
+  const threads = GmailApp.search(STARRED_GMAIL_QUERY, 0, MAX_STARRED_EMAILS);
   const starredEmails = [];
   for (var j = 0; j < threads.length; j++) {
     var thread = threads[j];

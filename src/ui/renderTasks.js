@@ -60,80 +60,88 @@ function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCa
   const typeLabel = QUEST_TYPE_LABELS[rpg.questType] || "支線";
 
   return `
-    <article class="${cardClasses}" data-quest-id="${escapeHtml(quest.id)}">
-      <button type="button" class="quest-check-btn" data-action="complete-task" data-id="${escapeHtml(quest.id)}" aria-label="完成任務：${escapeHtml(quest.content)}">
-        <span class="quest-check-box">${icon("check")}</span>
-      </button>
-
-      <div class="quest-body">
-        <div class="quest-top-line">
-          <span class="rank-badge rank-${rpg.rank}">RANK ${rpg.rank}</span>
-          <span class="quest-type-tag ${rpg.questType}">${typeLabel}</span>
-          <span class="stat-pill stat-${rpg.stat}">${rpg.stat}</span>
-          ${rpg.source === "ai" ? `<span class="ai-badge">${icon("sparkles")}AI 評級</span>` : ""}
-        </div>
-
-        <div class="quest-title">${escapeHtml(quest.content)}</div>
-        ${quest.description ? `<div class="quest-desc">${escapeHtml(quest.description)}</div>` : ""}
-        ${rpg.reason ? `<div class="ai-reason-line">${escapeHtml(rpg.reason)}</div>` : ""}
-
-        <div class="quest-meta-row">
-          <div class="quest-tags-inline">
-            ${
-              isStaleCard && quest._ageDays
-                ? `<span class="meta-chip overdue">${icon("clock")}存放約 ${Math.round(quest._ageDays / 30)} 個月</span>`
-                : quest._dueDate
-                  ? `<span class="meta-chip ${isOverdue ? "overdue" : isToday ? "today" : ""}">${icon("clock")}${escapeHtml(dueText)}</span>`
-                  : ""
-            }
-            ${
-              quest._projectName && !/^inbox$/i.test(quest._projectName)
-                ? `<span class="meta-chip">${icon("folder")}${escapeHtml(quest._projectName)}</span>`
-                : ""
-            }
-            ${
-              (quest.labels || [])
-                .filter((l) => /^(work|工作|gmail|feishu|飛書)$/i.test(String(l)))
-                .slice(0, 3)
-                .map((l) => `<span class="meta-chip work-tag">#${escapeHtml(l)}</span>`)
-                .join("")
-            }
-            ${
-              rpg.questLine && rpg.questLine !== quest._projectName
-                ? `<span class="meta-chip">${icon("layers")}${escapeHtml(rpg.questLine)}</span>`
-                : ""
-            }
-            ${
-              quest.due?.is_recurring
-                ? `<span class="meta-chip">${icon("repeat")}循環</span>`
-                : ""
-            }
-          </div>
-
-          <div class="quest-rewards">
-            <span class="rew-xp">+${rpg.xp} XP</span>
-            <span class="rew-gold">+${rpg.gold}G</span>
-            <span class="rew-ap">-${rpg.staminaCost}AP</span>
-          </div>
-        </div>
-
-        ${renderSubtasks(quest._subtasks)}
-
-        ${
-          showCleanupActions
-            ? `
-          <div class="quest-actions-row">
-            <button type="button" class="btn btn-secondary btn-sm" data-action="reschedule-today" data-id="${escapeHtml(quest.id)}">
-              ${icon("calendar")}留返今日做
-            </button>
-            <button type="button" class="btn ${pendingDelete ? "btn-gold" : "btn-danger"} btn-sm" data-action="delete-task" data-id="${escapeHtml(quest.id)}">
-              ${icon("trash")}${pendingDelete ? "再按確認刪除" : "確認刪除"}
-            </button>
-          </div>`
-            : ""
-        }
+    <div class="quest-swipe-wrap" data-swipe-id="${escapeHtml(quest.id)}">
+      <div class="quest-swipe-action">
+        <button type="button" class="quest-swipe-delete-btn" data-action="swipe-delete-task" data-id="${escapeHtml(quest.id)}" aria-label="刪除任務：${escapeHtml(quest.content)}">
+          ${icon("trash")}
+          <span>刪除</span>
+        </button>
       </div>
-    </article>
+      <article class="${cardClasses}" data-quest-id="${escapeHtml(quest.id)}">
+        <button type="button" class="quest-check-btn" data-action="complete-task" data-id="${escapeHtml(quest.id)}" aria-label="完成任務：${escapeHtml(quest.content)}">
+          <span class="quest-check-box">${icon("check")}</span>
+        </button>
+
+        <div class="quest-body">
+          <div class="quest-top-line">
+            <span class="rank-badge rank-${rpg.rank}">RANK ${rpg.rank}</span>
+            <span class="quest-type-tag ${rpg.questType}">${typeLabel}</span>
+            <span class="stat-pill stat-${rpg.stat}">${rpg.stat}</span>
+            ${rpg.source === "ai" ? `<span class="ai-badge">${icon("sparkles")}AI 評級</span>` : ""}
+          </div>
+
+          <div class="quest-title">${escapeHtml(quest.content)}</div>
+          ${quest.description ? `<div class="quest-desc">${escapeHtml(quest.description)}</div>` : ""}
+          ${rpg.reason ? `<div class="ai-reason-line">${escapeHtml(rpg.reason)}</div>` : ""}
+
+          <div class="quest-meta-row">
+            <div class="quest-tags-inline">
+              ${
+                isStaleCard && quest._ageDays
+                  ? `<span class="meta-chip overdue">${icon("clock")}存放約 ${Math.round(quest._ageDays / 30)} 個月</span>`
+                  : quest._dueDate
+                    ? `<span class="meta-chip ${isOverdue ? "overdue" : isToday ? "today" : ""}">${icon("clock")}${escapeHtml(dueText)}</span>`
+                    : ""
+              }
+              ${
+                quest._projectName && !/^inbox$/i.test(quest._projectName)
+                  ? `<span class="meta-chip">${icon("folder")}${escapeHtml(quest._projectName)}</span>`
+                  : ""
+              }
+              ${
+                (quest.labels || [])
+                  .filter((l) => /^(work|工作|gmail|feishu|飛書)$/i.test(String(l)))
+                  .slice(0, 3)
+                  .map((l) => `<span class="meta-chip work-tag">#${escapeHtml(l)}</span>`)
+                  .join("")
+              }
+              ${
+                rpg.questLine && rpg.questLine !== quest._projectName
+                  ? `<span class="meta-chip">${icon("layers")}${escapeHtml(rpg.questLine)}</span>`
+                  : ""
+              }
+              ${
+                quest.due?.is_recurring
+                  ? `<span class="meta-chip">${icon("repeat")}循環</span>`
+                  : ""
+              }
+            </div>
+
+            <div class="quest-rewards">
+              <span class="rew-xp">+${rpg.xp} XP</span>
+              <span class="rew-gold">+${rpg.gold}G</span>
+              <span class="rew-ap">-${rpg.staminaCost}AP</span>
+            </div>
+          </div>
+
+          ${renderSubtasks(quest._subtasks)}
+
+          ${
+            showCleanupActions
+              ? `
+            <div class="quest-actions-row">
+              <button type="button" class="btn btn-secondary btn-sm" data-action="reschedule-today" data-id="${escapeHtml(quest.id)}">
+                ${icon("calendar")}留返今日做
+              </button>
+              <button type="button" class="btn ${pendingDelete ? "btn-gold" : "btn-danger"} btn-sm" data-action="delete-task" data-id="${escapeHtml(quest.id)}">
+                ${icon("trash")}${pendingDelete ? "再按確認刪除" : "確認刪除"}
+              </button>
+            </div>`
+              : ""
+          }
+        </div>
+      </article>
+    </div>
   `;
 }
 
@@ -228,7 +236,7 @@ function renderStarredEmailsPanel({ starredEmails = [], importedEmailIds = [], b
       ${
         starredEmails.length
           ? starredEmails
-              .slice(0, 10)
+              .slice(0, 25)
               .map((em) => {
                 const synced = importedSet.has(String(em.threadId));
                 return `

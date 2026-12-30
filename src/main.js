@@ -354,7 +354,7 @@ async function syncStarredEmailsToTodoist(starredEmails = []) {
       continue;
     }
     toImport.push(em);
-    if (toImport.length >= 5) break; // safety cap per sync
+    if (toImport.length >= 15) break; // safety cap per sync
   }
 
   let createdCount = 0;
@@ -1015,12 +1015,12 @@ async function handleCompleteTask(taskId, { silent = false, skipSave = false } =
   }
 }
 
-async function handleDeleteTask(taskId) {
+async function handleDeleteTask(taskId, { skipConfirm = false } = {}) {
   const quest = findQuestById(taskId);
   if (!quest) return;
 
-  // 2-step manual confirmation to prevent accidental deletion
-  if (uiState.confirmDeleteId !== String(taskId)) {
+  // 2-step manual confirmation for inline Cleanup buttons; swipe-left already serves as step 1
+  if (!skipConfirm && uiState.confirmDeleteId !== String(taskId)) {
     uiState.confirmDeleteId = String(taskId);
     renderAll();
     showToast("再按一次「確認刪除」先會永久移除", "gold");
@@ -1028,6 +1028,9 @@ async function handleDeleteTask(taskId) {
   }
 
   uiState.confirmDeleteId = null;
+  const wrapEl = document.querySelector(`.quest-swipe-wrap[data-swipe-id="${CSS.escape(String(taskId))}"]`);
+  wrapEl?.classList.add("deleting");
+
   try {
     await deleteTodoistTaskRemote(taskId, config);
     workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== String(taskId));
@@ -1040,12 +1043,13 @@ async function handleDeleteTask(taskId) {
       dateStr: getHKDateStr(),
       kind: "cleanup",
       title: quest.content,
-      text: `手動清理過時任務：${quest.content}`,
+      text: `${skipConfirm ? "左滑刪除無關任務" : "手動清理過時任務"}：${quest.content}`,
     });
     await saveState();
     const subHint = changes.length ? ` · ${changes[0].label}+${changes[0].delta}` : "";
-    showToast(`已移除任務${subHint}`);
+    showToast(`已刪除任務：${quest.content.slice(0, 22)}${subHint}`);
   } catch (err) {
+    wrapEl?.classList.remove("deleting");
     showErrorBanner("刪除任務失敗", err.message);
     showToast("刪除失敗", "err");
   }
@@ -1909,6 +1913,167 @@ function bindPullToRefresh() {
   window.addEventListener("touchcancel", endPull, { passive: true });
 }
 
+function closeAllSwipedQuests(exceptWrap = null) {
+  document.querySelectorAll(".quest-swipe-wrap.is-swiped").forEach((el) => {
+    if (el !== exceptWrap) {
+      el.classList.remove("is-swiped");
+      const card = el.querySelector(".quest-card");
+      if (card) card.style.transform = "";
+    }
+  });
+}
+
+function bindQuestSwipeGestures() {
+  const SWIPE_WIDTH = 84;
+  const SNAP_THRESHOLD = 40;
+  let activeWrap = null;
+  let activeCard = null;
+  let startX = 0;
+  let startY = 0;
+  let startOffset = 0;
+  let currentOffset = 0;
+  let gestureMode = "none"; // "none" | "horizontal" | "vertical"
+  let isMouseDrag = false;
+  let suppressNextClick = false;
+
+  const beginSwipe = (targetEl, clientX, clientY, fromMouse = false) => {
+    const wrap = targetEl?.closest?.(".quest-swipe-wrap");
+    if (!wrap) {
+      closeAllSwipedQuests();
+      return false;
+    }
+    if (targetEl.closest(".quest-swipe-delete-btn")) return false;
+    const card = wrap.querySelector(".quest-card");
+    if (!card) return false;
+
+    closeAllSwipedQuests(wrap);
+    activeWrap = wrap;
+    activeCard = card;
+    startX = clientX;
+    startY = clientY;
+    startOffset = wrap.classList.contains("is-swiped") ? -SWIPE_WIDTH : 0;
+    currentOffset = startOffset;
+    gestureMode = "none";
+    isMouseDrag = fromMouse;
+    return true;
+  };
+
+  const moveSwipe = (clientX, clientY, evt) => {
+    if (!activeWrap || !activeCard) return;
+    const dx = clientX - startX;
+    const dy = clientY - startY;
+
+    if (gestureMode === "none") {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+        gestureMode = "vertical";
+        activeWrap = null;
+        activeCard = null;
+        return;
+      }
+      gestureMode = "horizontal";
+      activeWrap.classList.add("is-dragging");
+    }
+
+    if (gestureMode === "horizontal") {
+      if (evt?.cancelable) evt.preventDefault();
+      let next = startOffset + dx;
+      if (next > 0) next = 0;
+      if (next < -SWIPE_WIDTH - 14) next = -SWIPE_WIDTH - 14;
+      currentOffset = next;
+      activeCard.style.transform = `translateX(${Math.round(next)}px)`;
+    }
+  };
+
+  const finishSwipe = () => {
+    if (!activeWrap || !activeCard) return;
+    const wrap = activeWrap;
+    const card = activeCard;
+    const wasHorizontal = gestureMode === "horizontal";
+
+    wrap.classList.remove("is-dragging");
+    card.style.transform = "";
+
+    if (wasHorizontal) {
+      suppressNextClick = true;
+      setTimeout(() => {
+        suppressNextClick = false;
+      }, 260);
+
+      if (currentOffset <= -SNAP_THRESHOLD) {
+        wrap.classList.add("is-swiped");
+      } else {
+        wrap.classList.remove("is-swiped");
+      }
+    }
+
+    activeWrap = null;
+    activeCard = null;
+    gestureMode = "none";
+    isMouseDrag = false;
+  };
+
+  // Touch events (iPhone / iPad Safari PWA)
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1) return;
+      beginSwipe(e.target, e.touches[0].clientX, e.touches[0].clientY, false);
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!activeWrap || isMouseDrag || e.touches.length !== 1) return;
+      moveSwipe(e.touches[0].clientX, e.touches[0].clientY, e);
+    },
+    { passive: false }
+  );
+
+  document.addEventListener("touchend", finishSwipe, { passive: true });
+  document.addEventListener("touchcancel", finishSwipe, { passive: true });
+
+  // Mouse horizontal drag (MacBook trackpad / desktop browser)
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest("button, a, input, textarea, select")) return;
+    beginSwipe(e.target, e.clientX, e.clientY, true);
+  });
+
+  document.addEventListener("mousemove", (e) => {
+    if (!activeWrap || !isMouseDrag) return;
+    moveSwipe(e.clientX, e.clientY, e);
+  });
+
+  document.addEventListener("mouseup", () => {
+    if (isMouseDrag) finishSwipe();
+  });
+
+  // Intercept click right after a swipe or when tapping an open swiped card body (close instead of toggling complete!)
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (suppressNextClick) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.target.closest(".quest-swipe-delete-btn")) return;
+      const openWrap = e.target.closest(".quest-swipe-wrap.is-swiped");
+      if (openWrap) {
+        e.preventDefault();
+        e.stopPropagation();
+        openWrap.classList.remove("is-swiped");
+        return;
+      }
+      closeAllSwipedQuests();
+    },
+    true
+  );
+}
+
 // ==========================================
 // Settings, Memory Codex, Schedule & Encrypted Vault
 // ==========================================
@@ -2341,6 +2506,7 @@ const GUARDED_SUBMIT_ACTIONS = new Set([
   "quick-add-work",
   "quick-add-work-input",
   "import-starred-email",
+  "swipe-delete-task",
 ]);
 
 function bindEvents() {
@@ -2481,6 +2647,8 @@ function bindEvents() {
       await handleCompleteTask(target.dataset.id);
     } else if (action === "delete-task") {
       await handleDeleteTask(target.dataset.id);
+    } else if (action === "swipe-delete-task") {
+      await handleDeleteTask(target.dataset.id, { skipConfirm: true });
     } else if (action === "reschedule-today") {
       await handleRescheduleToday(target.dataset.id);
     } else if (action === "send-commander") {
@@ -3078,6 +3246,7 @@ async function bootstrap() {
   mountStaticChromeIcons();
   bindEvents();
   bindPullToRefresh();
+  bindQuestSwipeGestures();
 
   subscribeDiagnostics(({ entries, health }) => {
     renderDiagnosticsPanel({

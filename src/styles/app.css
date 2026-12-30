@@ -3995,6 +3995,74 @@ textarea,
   }
 }
 
+/* ==========================================
+   v13 Additions: iOS Swipe-Left-to-Delete Quest Cards
+   ========================================== */
+.quest-swipe-wrap {
+  position: relative;
+  overflow: hidden;
+  margin: -4px;
+  padding: 4px;
+  touch-action: pan-y;
+}
+
+.quest-swipe-action {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  width: 84px;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  z-index: 1;
+}
+
+.quest-swipe-delete-btn {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #c92a3e;
+  color: #ffffff;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 6px;
+}
+
+.quest-swipe-delete-btn:active {
+  background: #a61e30;
+}
+
+.quest-swipe-wrap .quest-card {
+  position: relative;
+  z-index: 2;
+  will-change: transform;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s linear;
+}
+
+.quest-swipe-wrap.is-dragging .quest-card {
+  transition: none;
+}
+
+.quest-swipe-wrap.is-swiped .quest-card {
+  transform: translateX(-84px);
+}
+
+.quest-swipe-wrap.deleting {
+  opacity: 0.25;
+  pointer-events: none;
+  transition: opacity 0.18s linear;
+}
+
 
 
 
