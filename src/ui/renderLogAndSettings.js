@@ -93,22 +93,22 @@ export function renderMemoryInsightsList(container, insights = []) {
     .join("");
 }
 
-export function renderShortcutsSetupCards(container) {
+export function renderShortcutsSetupCards(container, aiSchedule = {}) {
   if (!container) return;
-  const specs = getShortcutTriggerSpecs();
+  const specs = getShortcutTriggerSpecs(aiSchedule);
   container.innerHTML = specs
     .map(
       (s) => `
       <div class="shortcut-card">
         <div class="shortcut-title">${escapeHtml(s.title)}</div>
         <div class="shortcut-sub">${escapeHtml(s.subtitle)}</div>
-        <div class="shortcut-url"><code>${escapeHtml(s.url)}</code></div>
+        <pre class="shortcut-prompt-box">${escapeHtml(s.aiPrompt)}</pre>
         <div class="shortcut-actions">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="copy-shortcut-url" data-url="${escapeHtml(s.url)}">
-            ${icon("copy")}<span>複製完整網址</span>
+          <button type="button" class="btn btn-gold btn-sm" data-action="copy-shortcut-prompt" data-trigger-id="${escapeHtml(s.id)}">
+            ${icon("copy")}<span>複製 AI 設定指令</span>
           </button>
-          <a class="btn btn-primary btn-sm" href="shortcuts://create-shortcut">
-            ${icon("plus")}<span>打開捷徑 App</span>
+          <a class="btn btn-primary btn-sm" href="shortcuts://">
+            ${icon("sparkles")}<span>打開捷徑 App</span>
           </a>
           <button type="button" class="btn btn-secondary btn-sm" data-action="test-shortcut-trigger" data-trigger-id="${escapeHtml(s.id)}">
             ${icon("bolt")}<span>試跑</span>

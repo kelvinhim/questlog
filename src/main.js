@@ -53,6 +53,8 @@ import {
 import { getHKCalendarContext } from "./services/hkCalendar.js";
 import {
   buildFantasticalUrl,
+  getAllShortcutsMasterPrompt,
+  getShortcutTriggerSpecs,
   openDayOneEntry,
   processDeepLinkOnce,
 } from "./services/integrations.js";
@@ -415,6 +417,7 @@ function renderAll() {
   setIfIdle("memFocus", mp.recentFocus);
   renderMemoryInsightsList($("memInsightsList"), mp.learnedInsights || []);
   renderCategoryModalList($("categoryRulesList"), state.categoryRules || []);
+  renderShortcutsSetupCards($("shortcutsSetupList"), state.aiSchedule);
 }
 
 async function saveState() {
@@ -1436,14 +1439,23 @@ function bindEvents() {
         $("dayOneDraft")?.value.trim() ||
         buildLocalNaturalDaySummary({ state, todayStr: getHKDateStr() }).text;
       openDayOneEntry(text);
-    } else if (action === "copy-shortcut-url") {
-      const url = target.dataset.url;
-      if (!url) return;
+    } else if (action === "copy-shortcut-prompt") {
+      const tid = target.dataset.triggerId;
+      const spec = getShortcutTriggerSpecs(state.aiSchedule).find((s) => s.id === tid);
+      if (!spec?.aiPrompt) return;
       try {
-        await navigator.clipboard.writeText(url);
-        showToast("已複製完整捷徑網址！打開捷徑 App 貼上即可");
+        await navigator.clipboard.writeText(spec.aiPrompt);
+        showToast("已複製完整 AI 捷徑指令！直接貼俾 Apple 捷徑 AI 即可", "gold");
       } catch {
-        showToast("未能自動複製，請長按網址手動複製", "err");
+        showToast("未能自動複製，請長按指令方框手動複製", "err");
+      }
+    } else if (action === "copy-all-shortcut-prompts") {
+      const masterPrompt = getAllShortcutsMasterPrompt(state.aiSchedule);
+      try {
+        await navigator.clipboard.writeText(masterPrompt);
+        showToast("已複製全部 3 個自動化總指令！貼俾 Apple 捷徑 AI 一次搞掂", "gold");
+      } catch {
+        showToast("未能自動複製，請檢查剪貼簿權限", "err");
       }
     } else if (action === "test-shortcut-trigger") {
       const tid = target.dataset.triggerId;

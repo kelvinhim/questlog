@@ -17,44 +17,80 @@ export function buildFantasticalUrl(sentence) {
 }
 
 /**
- * Builds full absolute QuestLog Deep Link trigger specs for Apple Shortcuts setup UI.
+ * Builds full absolute QuestLog Deep Link trigger specs + ready-to-paste Apple Shortcuts AI
+ * natural-language setup prompts (covering both Shortcut actions AND Personal Automations).
  */
-export function getShortcutTriggerSpecs() {
+export function getShortcutTriggerSpecs(aiSchedule = {}) {
   const base =
     typeof window !== "undefined" && window.location?.origin
       ? `${window.location.origin}${window.location.pathname}`
       : "https://kelvinhim.github.io/questlog/";
 
+  const dailyTime = aiSchedule?.dailyDebriefTime || "21:30";
+
+  const gymUrl = `${base}?action=gym_done`;
+  const dogUrl = `${base}?action=dog_done`;
+  const briefingUrl = `${base}?action=ai_briefing`;
+  const customUrl = `${base}?action=custom&title=${encodeURIComponent("洗衫整理")}&stat=VIT&xp=35`;
+
   return [
     {
       id: "gym_done",
-      title: "Gym / 體能訓練完成入數",
-      subtitle: "配合 Bevel / Apple Watch 體能訓練結束自動化（+65 XP · STR）",
-      query: "?action=gym_done",
-      url: `${base}?action=gym_done`,
+      title: "Gym / 體能訓練完成自動入數",
+      subtitle: "Apple Watch / Bevel 體能訓練結束後自動觸發（+65 XP · STR）",
+      url: gymUrl,
+      aiPrompt: [
+        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 體能打卡」嘅捷徑同個人自動化：`,
+        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開呢條連結：${gymUrl}`,
+        `2. 個人自動化觸發條件：當「體能訓練 (Apple Watch Workout)」結束時（任何體能訓練類型），設為「立即執行 (Run Immediately)」，並執行上面嘅「QuestLog 體能打卡」捷徑。`,
+      ].join("\n"),
     },
     {
       id: "dog_done",
-      title: "返父母屋企探狗散步",
-      subtitle: "可綁定「抵達地點」或單手一按捷徑（+45 XP · CHA）",
-      query: "?action=dog_done",
-      url: `${base}?action=dog_done`,
+      title: "返父母屋企探狗散步打卡",
+      subtitle: "抵達父母屋企自動化或一鍵捷徑（+45 XP · CHA）",
+      url: dogUrl,
+      aiPrompt: [
+        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 探狗打卡」嘅捷徑同個人自動化：`,
+        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開呢條連結：${dogUrl}`,
+        `2. 個人自動化觸發條件：當我「離開／抵達」父母屋企位置時（我可以再手動揀實際地址），觸發執行「QuestLog 探狗打卡」捷徑（亦方便我加落鎖定畫面或主畫面一按打卡）。`,
+      ].join("\n"),
     },
     {
       id: "ai_briefing",
-      title: "每晚定時 Gemini AI 戰況覆盤",
-      subtitle: "配合 Apple 捷徑「特定時間 21:30」自動化準時觸發覆盤同整理記憶",
-      query: "?action=ai_briefing",
-      url: `${base}?action=ai_briefing`,
+      title: `每晚 ${dailyTime} 定時 Gemini AI 戰況覆盤`,
+      subtitle: `每日香港時間 ${dailyTime} 自動開啟 QuestLog 執行覆盤與記憶整理`,
+      url: briefingUrl,
+      aiPrompt: [
+        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 每晚 AI 覆盤」嘅捷徑同定時個人自動化：`,
+        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開呢條連結：${briefingUrl}`,
+        `2. 個人自動化觸發條件：「特定時間 (Time of Day)」每日 ${dailyTime}（重複：每日），設為「立即執行 (Run Immediately)」，並執行上面嘅「QuestLog 每晚 AI 覆盤」捷徑。`,
+      ].join("\n"),
     },
     {
       id: "custom",
       title: "自訂任務快捷入數範本",
-      subtitle: "可自行更改 title / stat (STR/INT/VIT/CHA) / xp 參數",
-      query: "?action=custom&title=洗衫整理&stat=VIT&xp=35",
-      url: `${base}?action=custom&title=${encodeURIComponent("洗衫整理")}&stat=VIT&xp=35`,
+      subtitle: "一按記低日常習慣（可改 title / stat / xp 參數）",
+      url: customUrl,
+      aiPrompt: [
+        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 快速打卡」嘅捷徑：`,
+        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開：${customUrl}`,
+        `2. （可選進階）如果你想每次自訂項目，可以加入「詢問輸入」將文字套入 title 參數，再打開 URL。`,
+      ].join("\n"),
     },
   ];
+}
+
+/** Combines the 3 core automations into one master prompt for Apple Shortcuts AI */
+export function getAllShortcutsMasterPrompt(aiSchedule = {}) {
+  const specs = getShortcutTriggerSpecs(aiSchedule).slice(0, 3);
+  const body = specs
+    .map(
+      (s, i) =>
+        `【自動化 ${i + 1}：${s.title}】\n${s.aiPrompt}`
+    )
+    .join("\n\n");
+  return `請用 Apple 捷徑（Shortcuts）一次過幫我建立以下 3 個 QuestLog 捷徑同對應嘅個人自動化設定：\n\n${body}`;
 }
 
 export function processDeepLinkOnce(handlers) {
