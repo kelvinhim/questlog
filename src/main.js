@@ -195,8 +195,10 @@ function getCurrentBounties(organized) {
 
   const aiFresh = (bState.aiBounties || []).filter((b) => !dismissed.has(b.id));
   if (aiFresh.length) {
-    const backlogOnly = defaults.filter((b) => b.kind === "backlog").slice(0, 2);
-    return [...backlogOnly, ...aiFresh.slice(0, 3)];
+    const slicedOrBacklog = defaults
+      .filter((b) => b.kind === "backlog" || String(b.id).startsWith("slice-"))
+      .slice(0, 1);
+    return [...aiFresh.slice(0, 4), ...slicedOrBacklog];
   }
   return defaults;
 }

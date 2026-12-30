@@ -19,8 +19,8 @@ export function renderBountyBoard({
 
   const isLightDay = todayCount <= 3;
   const headerSubtitle = isLightDay
-    ? `偵測到今日委託較鬆動（目前 ${todayCount} 項）· 揀 1–2 張懸賞接單？`
-    : `今日已有 ${todayCount} 項作戰任務 · 有餘力亦可隨時接取額外懸賞`;
+    ? `今日委託較鬆動（${todayCount} 項）· 全部都係 3–15 分鐘即做即完成嘅零散小任務`
+    : `今日已有 ${todayCount} 項任務 · 順手揀張 3–10 分鐘小任務輕鬆賺 XP`;
 
   const cardsHtml = bounties.length
     ? bounties
@@ -32,12 +32,14 @@ export function renderBountyBoard({
             : isBacklog
               ? "接取今日做"
               : "接取並寫入 Todoist";
+          const durText = b.durationMin ? `${b.durationMin}分鐘` : "輕量";
           return `
             <article class="bounty-card ${isBacklog ? "kind-backlog" : "kind-fresh"}">
               <div class="bounty-top">
                 <div class="quest-top-line" style="margin-bottom:0;">
                   <span class="rank-badge rank-${b.rank}">RANK ${b.rank}</span>
                   <span class="stat-pill stat-${b.stat}">${b.stat}</span>
+                  <span class="bounty-time-pill">${icon("clock")}${escapeHtml(durText)}</span>
                   <span class="bounty-origin-tag ${isBacklog ? "backlog" : "fresh"}">
                     ${icon(isBacklog ? "layers" : "sparkles")}${escapeHtml(b.badge)}
                   </span>
@@ -65,7 +67,7 @@ export function renderBountyBoard({
     : `
       <div class="empty-state">
         ${icon("compass")}
-        <div>今日推薦懸賞已全部睇完！可按「重抽懸賞」或「AI 靈感刷新」生成新建議。</div>
+        <div>今日微委託已全部睇完！按「重抽」或「AI 靈感」即出新一批 3–15 分鐘小任務。</div>
       </div>`;
 
   container.innerHTML = `

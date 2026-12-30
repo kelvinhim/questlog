@@ -255,12 +255,13 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
     .join("；");
 
   const systemPrompt = [
-    "你係 QuestLog 公會委託板嘅任務發布官（用自然香港廣東話）。",
-    "請參考今日係工作日定香港公眾假期／週末、今日香港天氣（落雨避免戶外）、以及有冇曼聯賽事，提供 3 張全新、低阻力且有趣嘅「公會懸賞委託」：",
-    "- 第 1 張：針對用戶目前最需要補充或衰減緊嘅主屬性（貼合今日係返工定放假嘅體力）。",
-    "- 第 2 張：根據用戶興趣、生活習慣、公眾假期連假準備或天氣推薦嘅生活小推進。",
-    "- 第 3 張：完全跳出日常框架嘅「奇遇懸賞」（可以係完全唔關平時公事嘅新鮮體驗／微探索／輕鬆好玩任務）。",
-    "回傳純 JSON Object：{\"bounties\": [ { \"title\": \"20字內具體行動\", \"description\": \"35字內吸引人嘅說明\", \"stat\": \"STR|INT|VIT|CHA\", \"rank\": \"B|C|D\", \"xp\": 20-55, \"gold\": 10-30, \"staminaCost\": 0|1|2, \"tag\": \"4字標籤如奇遇探索\" } ] }",
+    "你係 QuestLog 公會委託板嘅微任務發布官（用自然香港廣東話）。",
+    "重點原則：用戶收工返到屋企體力有限，絕對唔好推薦高門檻大任務（例如「睇晒成套戲」、「睇晒成本書」、「做大掃除」）。",
+    "必須設計 4 張「3 至 15 分鐘內即刻可以做到、零阻力、易達成」嘅零散微任務，同時參考今日香港工作日／公眾假期、天氣（落雨避免戶外）同曼聯賽程：",
+    "- 第 1–2 張：3–5 分鐘極速微任務（0 AP，例如清 15 張截圖、伸展肩頸、整理銀包、Send 句問候、睇 3 分鐘預告／精華）。",
+    "- 第 3 張：10 分鐘輕量行動（針對用戶目前最需補充嘅主屬性，貼合現時體力）。",
+    "- 第 4 張：輕鬆有趣嘅 5–15 分鐘「奇遇小任務」（完全唔關公事都冇問題，例如搵間新餐廳 Bookmark、聽首新歌、學個冷知識）。",
+    "回傳純 JSON Object：{\"bounties\": [ { \"title\": \"20字內超具體微行動\", \"description\": \"32字內輕鬆說明\", \"stat\": \"STR|INT|VIT|CHA\", \"rank\": \"C|D\", \"xp\": 15-35, \"gold\": 8-18, \"staminaCost\": 0|1, \"durationMin\": 3|5|10|15, \"tag\": \"4字標籤如5分鐘清障\" } ] }",
   ].join("\n");
 
   const userPrompt = [
@@ -276,7 +277,7 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ parts: [{ text: userPrompt }] }],
       generationConfig: {
-        temperature: 0.8,
+        temperature: 0.85,
         responseMimeType: "application/json",
       },
     },
@@ -292,17 +293,18 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
   }
 
   const list = Array.isArray(parsed) ? parsed : (parsed?.bounties || []);
-  const results = list.slice(0, 3).map((b, idx) => ({
+  const results = list.slice(0, 4).map((b, idx) => ({
     id: `ai-bounty-${Date.now().toString(36)}-${idx}`,
     kind: "fresh",
-    title: String(b.title || "公會探索小委託").slice(0, 50),
+    title: String(b.title || "5 分鐘公會小任務").slice(0, 50),
     description: String(b.description || "").slice(0, 100),
     stat: ["STR", "INT", "VIT", "CHA"].includes(b.stat) ? b.stat : "CHA",
-    rank: ["A", "B", "C", "D"].includes(b.rank) ? b.rank : "C",
-    xp: Math.max(15, Math.min(80, Math.round(Number(b.xp) || 30))),
-    gold: Math.max(8, Math.min(40, Math.round(Number(b.gold) || 15))),
-    staminaCost: Math.max(0, Math.min(2, Math.round(Number(b.staminaCost) ?? 1))),
-    badge: `AI 懸賞 · ${String(b.tag || (idx === 2 ? "奇遇支線" : "個人推薦")).slice(0, 10)}`,
+    rank: ["B", "C", "D"].includes(b.rank) ? b.rank : "D",
+    xp: Math.max(15, Math.min(45, Math.round(Number(b.xp) || 20))),
+    gold: Math.max(8, Math.min(25, Math.round(Number(b.gold) || 10))),
+    staminaCost: Math.max(0, Math.min(1, Math.round(Number(b.staminaCost) ?? 0))),
+    durationMin: Math.max(2, Math.min(20, Math.round(Number(b.durationMin) || 5))),
+    badge: `AI 微委託 · ${String(b.tag || (idx === 3 ? "奇遇小任務" : "極速完成")).slice(0, 10)}`,
   }));
 
   recordDiag({

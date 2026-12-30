@@ -2626,3 +2626,17 @@ code {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Micro-Quest Duration Badge on Guild Bounty Cards */
+.bounty-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  background: var(--ok-dim);
+  color: var(--ok);
+  box-shadow: 0 0 0 1px var(--ok-dark);
+}
