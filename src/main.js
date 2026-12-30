@@ -878,15 +878,45 @@ function grantRewards({
   return { leveledUp, wasEmptyStamina, substatChanges, bossResult, finalGold };
 }
 
-function switchTab(tabName) {
+const TAB_TITLES = {
+  home: "今日總覽",
+  today: "任務作戰板",
+  stats: "角色與冒險",
+  log: "戰報與日誌",
+  settings: "系統設定",
+};
+
+function switchSubpage(group, subpage) {
+  if (!group || !subpage) return;
+  document
+    .querySelectorAll(`.page-seg-btn[data-group="${CSS.escape(group)}"]`)
+    .forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.subpage === subpage);
+    });
+  document
+    .querySelectorAll(`.subpage-section[data-subpage-group="${CSS.escape(group)}"]`)
+    .forEach((sec) => {
+      sec.classList.toggle("active", sec.dataset.subpage === subpage);
+    });
+}
+
+function switchTab(tabName, { subpage = null } = {}) {
   uiState.activeTab = tabName;
+  closeAllSwipedQuests();
   document.querySelectorAll(".page").forEach((p) => {
     p.classList.toggle("active", p.id === `page-${tabName}`);
   });
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tabName);
   });
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  const subEl = $("topbarPageSub");
+  if (subEl && TAB_TITLES[tabName]) {
+    subEl.textContent = TAB_TITLES[tabName];
+  }
+  if (subpage) {
+    switchSubpage(tabName, subpage);
+  }
+  window.scrollTo(0, 0);
 }
 
 // ==========================================
@@ -1589,7 +1619,7 @@ async function runAiOverview(slotOverride = null, { switchToLog = true } = {}) {
     pendingDueSlot = null;
 
     await saveState();
-    if (switchToLog) switchTab("log");
+    if (switchToLog) switchTab("log", { subpage: "briefings" });
     showToast(
       addedInsights
         ? `AI 覆盤完成！已自動寫入 ${addedInsights} 條長期記憶`
@@ -2119,6 +2149,41 @@ function bindQuestSwipeGestures() {
   );
 }
 
+function bindAntiZoomGuard() {
+  // Block iOS Safari two-finger pinch-to-zoom gestures that break mobile PWA layout
+  const blockGesture = (e) => {
+    if (e.cancelable) e.preventDefault();
+  };
+  document.addEventListener("gesturestart", blockGesture, { passive: false });
+  document.addEventListener("gesturechange", blockGesture, { passive: false });
+  document.addEventListener("gestureend", blockGesture, { passive: false });
+
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches && e.touches.length > 1 && e.cancelable) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // Guard rapid double-tap zoom on blank/text surfaces without blocking buttons or inputs
+  let lastTouchEndAt = 0;
+  document.addEventListener(
+    "touchend",
+    (e) => {
+      const now = Date.now();
+      const interactive = e.target?.closest?.("button, a, input, textarea, select, label, summary");
+      if (!interactive && now - lastTouchEndAt <= 280 && e.cancelable) {
+        e.preventDefault();
+      }
+      lastTouchEndAt = now;
+    },
+    { passive: false }
+  );
+}
+
 // ==========================================
 // Settings, Memory Codex, Schedule & Encrypted Vault
 // ==========================================
@@ -2604,10 +2669,13 @@ function bindEvents() {
       renderScheduleBanner();
     } else if (action === "run-ai-overview") {
       await runAiOverview(null, { switchToLog: true });
+    } else if (action === "switch-subpage") {
+      switchSubpage(target.dataset.group, target.dataset.subpage);
+      window.scrollTo(0, 0);
     } else if (action === "goto-settings") {
-      switchTab("settings");
+      switchTab("settings", { subpage: "connect" });
     } else if (action === "goto-stats") {
-      switchTab("stats");
+      switchTab("stats", { subpage: "attrs" });
     } else if (action === "recover-stamina") {
       if (state.stamina < state.maxStamina) {
         state.stamina += 1;
@@ -3042,7 +3110,7 @@ function bindEvents() {
       uiState.calendarExpanded = !uiState.calendarExpanded;
       renderTopIntelBar();
     } else if (action === "goto-bridge-setup") {
-      switchTab("settings");
+      switchTab("settings", { subpage: "sync" });
       setTimeout(() => {
         $("bridgeWizardPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 60);
@@ -3159,7 +3227,7 @@ function bindEvents() {
       renderBackendSummary();
     } else if (action === "open-cloud-vault-unlock") {
       uiState.backendUnlocked = true;
-      switchTab("settings");
+      switchTab("settings", { subpage: "connect" });
       renderAll();
       setTimeout(() => $("vaultPassphrase")?.focus(), 120);
       showToast("請輸入保險庫密碼再按「從雲端解鎖」", "gold");
@@ -3174,7 +3242,7 @@ function bindEvents() {
     } else if (action === "run-import-sync") {
       await handleImportSyncBundle();
     } else if (action === "goto-places-settings") {
-      switchTab("settings");
+      switchTab("settings", { subpage: "sync" });
       setTimeout(() => {
         $("savedPlacesPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 100);
@@ -3308,6 +3376,7 @@ async function bootstrap() {
   bindEvents();
   bindPullToRefresh();
   bindQuestSwipeGestures();
+  bindAntiZoomGuard();
 
   subscribeDiagnostics(({ entries, health }) => {
     renderDiagnosticsPanel({
