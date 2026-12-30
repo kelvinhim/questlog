@@ -1,24 +1,28 @@
 /**
  * RPG Guild Bounty Board (公會微委託建議引擎).
- * Focused on bite-sized, low-friction 3–15 minute quick wins that are actually easy
- * to pick up and finish on the spot (especially after an 8pm HK workday).
- * Heavy backlog items (movies, full books, essays) are automatically micro-sliced into
- * tiny 5–15 min bite-sized steps instead of intimidating all-or-nothing commitments!
+ * Balanced RPG Economy:
+ * - 3–5 min ultra-quick micro-quests: +5 to +8 XP / +2 to +4G (0 AP)
+ * - 10–15 min light micro-quests: +10 to +15 XP / +5 to +8G (0–1 AP)
+ * - Daily Micro-Quest XP Cap: 45 XP / day (HKT) so micro-quests build momentum
+ *   without letting players farm tiny tasks to bypass Main Quests or core habits!
+ * - Heavy backlog items (movies, full books, essays) are auto-sliced into 5–10 min micro-steps.
  */
 
 import { getHKDateStr } from "../utils/date.js";
 import { computeStatStatus } from "./state.js";
 
+export const DAILY_MICRO_XP_CAP = 45;
+
 const MICRO_QUEST_POOL = [
-  // === 3–5 分鐘極速微任務 (0 AP · 即做即拎 XP) ===
+  // === 3–5 分鐘極速微任務 (0 AP · +5 至 +8 XP) ===
   {
     seedId: "m-water-stretch",
     title: "飲一大杯水＋起身轉 2 分鐘肩頸",
     description: "對住螢幕成日，3 分鐘即刻鬆返條頸同上背。",
     stat: "STR",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 5,
+    gold: 3,
     staminaCost: 0,
     durationMin: 3,
     tag: "3分鐘極速",
@@ -29,8 +33,8 @@ const MICRO_QUEST_POOL = [
     description: "坐梳化／搭車順手刪，5 分鐘就有清爽成就感。",
     stat: "VIT",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 6,
+    gold: 3,
     staminaCost: 0,
     durationMin: 5,
     tag: "5分鐘清障",
@@ -41,8 +45,8 @@ const MICRO_QUEST_POOL = [
     description: "3 分鐘令聽日出門口順手好多。",
     stat: "VIT",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 5,
+    gold: 3,
     staminaCost: 0,
     durationMin: 3,
     tag: "3分鐘整理",
@@ -53,8 +57,8 @@ const MICRO_QUEST_POOL = [
     description: "水樽、運動衫或鎖匙擺好，聽朝完全唔使趕。",
     stat: "VIT",
     rank: "D",
-    xp: 20,
-    gold: 10,
+    xp: 8,
+    gold: 4,
     staminaCost: 0,
     durationMin: 5,
     tag: "5分鐘準備",
@@ -65,8 +69,8 @@ const MICRO_QUEST_POOL = [
     description: "2 分鐘搞掂，防止聽朝出門冇電。",
     stat: "VIT",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 5,
+    gold: 2,
     staminaCost: 0,
     durationMin: 3,
     tag: "3分鐘補給",
@@ -77,8 +81,8 @@ const MICRO_QUEST_POOL = [
     description: "唔使約大局，簡單一句關心已經維持人情溫度。",
     stat: "CHA",
     rank: "D",
-    xp: 20,
-    gold: 10,
+    xp: 8,
+    gold: 4,
     staminaCost: 0,
     durationMin: 3,
     tag: "3分鐘連結",
@@ -89,8 +93,8 @@ const MICRO_QUEST_POOL = [
     description: "5 分鐘生活小探索，為放假留一個小期待。",
     stat: "CHA",
     rank: "D",
-    xp: 15,
-    gold: 10,
+    xp: 6,
+    gold: 3,
     staminaCost: 0,
     durationMin: 5,
     tag: "5分鐘探店",
@@ -101,8 +105,8 @@ const MICRO_QUEST_POOL = [
     description: "只清 5 分鐘就停，減少數碼雜訊。",
     stat: "INT",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 6,
+    gold: 3,
     staminaCost: 0,
     durationMin: 5,
     tag: "5分鐘清箱",
@@ -113,8 +117,8 @@ const MICRO_QUEST_POOL = [
     description: "寫 2–3 句就夠，順便幫今晚 Day One 儲素材。",
     stat: "CHA",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 6,
+    gold: 3,
     staminaCost: 0,
     durationMin: 3,
     tag: "3分鐘隨筆",
@@ -125,8 +129,8 @@ const MICRO_QUEST_POOL = [
     description: "純放鬆小獎勵，充完電再繼續。",
     stat: "CHA",
     rank: "D",
-    xp: 15,
-    gold: 8,
+    xp: 5,
+    gold: 3,
     staminaCost: 0,
     durationMin: 5,
     tag: "5分鐘放鬆",
@@ -137,23 +141,23 @@ const MICRO_QUEST_POOL = [
     description: "學 1 個小技巧即收工，輕量補滿 INT 保鮮期。",
     stat: "INT",
     rank: "D",
-    xp: 20,
-    gold: 10,
+    xp: 8,
+    gold: 4,
     staminaCost: 0,
     durationMin: 5,
     tag: "5分鐘進修",
   },
 
-  // === 10–15 分鐘輕量小任務 (1 AP · 易起手又有感) ===
+  // === 10–15 分鐘輕量微任務 (0–1 AP · +10 至 +15 XP) ===
   {
     seedId: "m-shoulder-10",
     title: "做 10 分鐘肩關節活動度＋胸椎伸展",
     description: "溫和護肩拉伸，放工做完瞓覺會舒服好多。",
     stat: "STR",
     rank: "C",
-    xp: 30,
-    gold: 15,
-    staminaCost: 1,
+    xp: 12,
+    gold: 6,
+    staminaCost: 0,
     durationMin: 10,
     tag: "10分鐘護肩",
   },
@@ -163,8 +167,8 @@ const MICRO_QUEST_POOL = [
     description: "唔使落街去 Gym，10 分鐘維持體能手感。",
     stat: "STR",
     rank: "C",
-    xp: 30,
-    gold: 15,
+    xp: 15,
+    gold: 8,
     staminaCost: 1,
     durationMin: 10,
     tag: "10分鐘體能",
@@ -175,9 +179,9 @@ const MICRO_QUEST_POOL = [
     description: "門檻極低，唔使強迫自己睇晒成章。",
     stat: "INT",
     rank: "C",
-    xp: 25,
-    gold: 12,
-    staminaCost: 1,
+    xp: 12,
+    gold: 6,
+    staminaCost: 0,
     durationMin: 10,
     tag: "10分鐘閱讀",
   },
@@ -187,9 +191,9 @@ const MICRO_QUEST_POOL = [
     description: "擺返好充電線同水杯，即刻換個心情。",
     stat: "VIT",
     rank: "C",
-    xp: 25,
-    gold: 12,
-    staminaCost: 1,
+    xp: 12,
+    gold: 6,
+    staminaCost: 0,
     durationMin: 10,
     tag: "10分鐘執屋",
   },
@@ -199,9 +203,9 @@ const MICRO_QUEST_POOL = [
     description: "播首歌或 Podcast 順手摺完，內務唔積壓。",
     stat: "VIT",
     rank: "C",
-    xp: 25,
-    gold: 12,
-    staminaCost: 1,
+    xp: 12,
+    gold: 6,
+    staminaCost: 0,
     durationMin: 10,
     tag: "10分鐘家務",
   },
@@ -211,8 +215,8 @@ const MICRO_QUEST_POOL = [
     description: "放低工作訊息，出去吸啖空氣轉下腦。",
     stat: "CHA",
     rank: "C",
-    xp: 30,
-    gold: 15,
+    xp: 14,
+    gold: 7,
     staminaCost: 1,
     durationMin: 15,
     tag: "15分鐘散步",
@@ -223,9 +227,9 @@ const MICRO_QUEST_POOL = [
     description: "簡簡單單準備好，減脂唔使靠意志力硬撐。",
     stat: "VIT",
     rank: "C",
-    xp: 25,
-    gold: 12,
-    staminaCost: 1,
+    xp: 12,
+    gold: 6,
+    staminaCost: 0,
     durationMin: 10,
     tag: "10分鐘補給",
   },
@@ -239,8 +243,8 @@ function getMostNeededStats(state) {
 }
 
 /**
- * Turns heavy backlog items (full movie, whole book, full writing essay) into a tiny
- * 5–15 minute micro-slice bounty so it never feels intimidating to accept!
+ * Turns heavy backlog items (full movie, whole book, full essay) into a tiny
+ * 5–10 min bite-sized micro-step with proportionally small XP (6–12 XP).
  */
 function buildMicroSlicedBacklogBounty(task) {
   const catName = task._collection?.name || task._projectName || "";
@@ -250,13 +254,14 @@ function buildMicroSlicedBacklogBounty(task) {
   if (/film|movie|影劇|動漫|watch/.test(pLower)) {
     return {
       id: `slice-${task.id}`,
-      kind: "fresh", // Creates a tiny micro-step rather than forcing the whole 2.5h movie due today
+      kind: "fresh",
+      isMicro: true,
       title: `《${title}》先睇 3 分鐘預告／決定留唔留週末睇`,
       description: `唔使今晚睇晒成套！用 5 分鐘睇下有冇興趣，唔想睇仲可以順手清走。`,
       stat: "CHA",
       rank: "D",
-      xp: 15,
-      gold: 8,
+      xp: 6,
+      gold: 3,
       staminaCost: 0,
       durationMin: 5,
       badge: "舊清單拆細 · 5分鐘",
@@ -267,13 +272,14 @@ function buildMicroSlicedBacklogBounty(task) {
     return {
       id: `slice-${task.id}`,
       kind: "fresh",
+      isMicro: true,
       title: `《${title}》只讀 10 分鐘／5 頁即止`,
-      description: `將成舊書拆成 10 分鐘微任務，輕鬆起手唔會有壓力。`,
+      description: `將成本書拆成 10 分鐘微任務，輕鬆起手唔會有壓力。`,
       stat: "INT",
       rank: "C",
-      xp: 25,
-      gold: 12,
-      staminaCost: 1,
+      xp: 12,
+      gold: 6,
+      staminaCost: 0,
       durationMin: 10,
       badge: "舊清單拆細 · 10分鐘",
     };
@@ -283,41 +289,36 @@ function buildMicroSlicedBacklogBounty(task) {
     return {
       id: `slice-${task.id}`,
       kind: "fresh",
+      isMicro: true,
       title: `「${title}」隨手寫 3 句想法碎片（5 分鐘）`,
       description: `唔使寫成篇文，只係趁有感覺留 3 行筆記。`,
       stat: "INT",
       rank: "D",
-      xp: 20,
-      gold: 10,
+      xp: 8,
+      gold: 4,
       staminaCost: 0,
       durationMin: 5,
       badge: "靈感拆細 · 5分鐘",
     };
   }
 
-  // Truly quick/small backlog items (shopping/home check) can wake up directly
   return {
     id: `backlog-${task.id}`,
     kind: "backlog",
+    isMicro: true,
     existingTaskId: String(task.id),
     title: task.content,
     description: task.description || `來自「${catName || "個人清單"}」，幾分鐘可以順手處理或決定去留。`,
     stat: task._rpg?.stat || "VIT",
     rank: "D",
-    xp: Math.min(30, task._rpg?.xp || 20),
-    gold: Math.min(15, task._rpg?.gold || 10),
+    xp: Math.min(12, Math.max(6, Math.round((task._rpg?.xp || 15) * 0.5))),
+    gold: 5,
     staminaCost: 0,
     durationMin: 5,
     badge: `順手清存貨 · ${catName || "個人"}`,
   };
 }
 
-/**
- * Generates 5 bite-sized, easy-to-finish Guild Bounties:
- * - 2 ultra-quick 3–5 min micro-wins (0 AP, instant dopamine!)
- * - 2 light 10–15 min quests (matching decayed stats + 1 fun wildcard)
- * - At most 1 micro-sliced backlog card (never dumps a whole 3-hour movie or whole book!)
- */
 export function buildDefaultBounties({ state, collectionTasks = [], dismissedIds = [], seedOffset = 0 }) {
   const dismissed = new Set(dismissedIds);
   const neededStats = getMostNeededStats(state);
@@ -339,6 +340,7 @@ export function buildDefaultBounties({ state, collectionTasks = [], dismissedIds
     return {
       id: item.seedId,
       kind: "fresh",
+      isMicro: true,
       title: item.title,
       description: item.description,
       stat: item.stat,
@@ -351,23 +353,19 @@ export function buildDefaultBounties({ state, collectionTasks = [], dismissedIds
     };
   };
 
-  // Slot 1 & 2: Two effortless 3–5 min quick wins (prioritizing needed stats first)
   const quickNeeded = ultraQuick.filter((m) => m.stat === neededStats[0] || m.stat === neededStats[1]);
   const q1 = pickOne(quickNeeded.length ? quickNeeded : ultraQuick, 0);
   if (q1) picked.push(q1);
   const q2 = pickOne(ultraQuick, 3);
   if (q2) picked.push(q2);
 
-  // Slot 3: One 10–15 min quest matching top needed stat
   const lightNeeded = lightQuests.filter((m) => m.stat === neededStats[0]);
   const q3 = pickOne(lightNeeded.length ? lightNeeded : lightQuests, 1);
   if (q3) picked.push(q3);
 
-  // Slot 4: One fun/different 10–15 min or quick wildcard quest
   const q4 = pickOne(lightQuests.length ? lightQuests : availablePool, 4);
   if (q4) picked.push(q4);
 
-  // Slot 5 (Optional max 1): Micro-sliced backlog item so old lists stay approachable!
   const backlogCandidates = collectionTasks.filter(
     (t) => !dismissed.has(`backlog-${t.id}`) && !dismissed.has(`slice-${t.id}`)
   );

@@ -89,17 +89,23 @@ export const DEFAULT_BOUNTY_STATE = {
   date: getHKDateStr(),
   dismissedIds: [],
   aiBounties: [],
+  fieldBounties: [],
+  fieldZone: null,
   rerollCount: 0,
 };
 
 export const DEFAULT_STATE = {
-  schemaVersion: 4,
+  schemaVersion: 5,
   level: 1,
   xp: 0,
   gold: 120,
   stamina: 6,
   maxStamina: 6,
   lastStaminaResetDate: getHKDateStr(),
+  dailyMicroXp: 0,
+  lastMicroXpDate: getHKDateStr(),
+  exploredZones: [],
+  lastFieldZone: null,
   stats: {
     STR: {
       value: 65,
@@ -179,11 +185,38 @@ export function normalizeState(raw) {
   if (!raw || typeof raw !== "object") return base;
 
   const todayHK = getHKDateStr();
+  const isSameMicroDay = raw.lastMicroXpDate === todayHK;
+  const normalizedZones = Array.isArray(raw.exploredZones)
+    ? raw.exploredZones
+        .filter((z) => z && typeof z === "object" && z.id)
+        .map((z) => ({
+          id: String(z.id),
+          name: String(z.name || z.id),
+          district: String(z.district || ""),
+          firstVisited: String(z.firstVisited || todayHK),
+          isOverseas: Boolean(z.isOverseas),
+        }))
+        .slice(0, 60)
+    : [];
+
   const merged = {
     ...base,
     ...raw,
-    schemaVersion: 4,
+    schemaVersion: 5,
     maxStamina: Math.max(3, Math.min(12, Number(raw.maxStamina) || 6)),
+    dailyMicroXp: isSameMicroDay ? Math.max(0, Math.round(Number(raw.dailyMicroXp) || 0)) : 0,
+    lastMicroXpDate: todayHK,
+    exploredZones: normalizedZones,
+    lastFieldZone:
+      raw.lastFieldZone && typeof raw.lastFieldZone === "object" && raw.lastFieldZone.id
+        ? {
+            id: String(raw.lastFieldZone.id),
+            name: String(raw.lastFieldZone.name || ""),
+            district: String(raw.lastFieldZone.district || ""),
+            date: String(raw.lastFieldZone.date || todayHK),
+            viaGps: Boolean(raw.lastFieldZone.viaGps),
+          }
+        : null,
     logs: Array.isArray(raw.logs) ? raw.logs.slice(0, 100) : [],
     aiBriefings: Array.isArray(raw.aiBriefings) ? raw.aiBriefings.slice(0, 15) : [],
     dayOneDrafts:
@@ -204,6 +237,8 @@ export function normalizeState(raw) {
       date: todayHK,
       dismissedIds: Array.isArray(incomingBounty.dismissedIds) ? incomingBounty.dismissedIds : [],
       aiBounties: Array.isArray(incomingBounty.aiBounties) ? incomingBounty.aiBounties : [],
+      fieldBounties: Array.isArray(incomingBounty.fieldBounties) ? incomingBounty.fieldBounties : [],
+      fieldZone: incomingBounty.fieldZone || null,
       rerollCount: Number(incomingBounty.rerollCount) || 0,
     };
   } else {
@@ -211,6 +246,8 @@ export function normalizeState(raw) {
       date: todayHK,
       dismissedIds: [],
       aiBounties: [],
+      fieldBounties: [],
+      fieldZone: null,
       rerollCount: 0,
     };
   }

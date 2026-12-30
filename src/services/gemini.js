@@ -244,7 +244,7 @@ export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, confi
  * Generates 3 fresh / serendipity RPG Guild Bounty suggestions tailored to the user's memory,
  * HK calendar/holidays, weather, Man Utd fixtures, and decayed stats.
  */
-export async function generateAiBounties({ state, collectionTasks = [], config, liveIntel }) {
+export async function generateAiBounties({ state, collectionTasks = [], config, liveIntel, fieldZone = null }) {
   const memoryBlock = compileMemoryContext(state);
   const intelBlock = buildLiveIntelContext(liveIntel);
   const statLines = Object.entries(state.stats || {})
@@ -254,23 +254,32 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
     })
     .join("；");
 
+  const activeZone = fieldZone || state?.bountyState?.fieldZone || null;
+  const zoneHint = activeZone
+    ? `用戶目前正身處／掃描區域：${activeZone.name}（${activeZone.district || ""}），第 4 張奇遇任務可加入貼合該區氛圍嘅室外或室內探索小委託。`
+    : "";
+
   const systemPrompt = [
     "你係 QuestLog 公會委託板嘅微任務發布官（用自然香港廣東話）。",
     "重點原則：用戶收工返到屋企體力有限，絕對唔好推薦高門檻大任務（例如「睇晒成套戲」、「睇晒成本書」、「做大掃除」）。",
+    "經濟平衡規則：微任務 XP 必須保持輕量（3–5 分鐘 5–8 XP；10–15 分鐘 10–15 XP），絕對唔可以大過主線任務！",
     "必須設計 4 張「3 至 15 分鐘內即刻可以做到、零阻力、易達成」嘅零散微任務，同時參考今日香港工作日／公眾假期、天氣（落雨避免戶外）同曼聯賽程：",
-    "- 第 1–2 張：3–5 分鐘極速微任務（0 AP，例如清 15 張截圖、伸展肩頸、整理銀包、Send 句問候、睇 3 分鐘預告／精華）。",
-    "- 第 3 張：10 分鐘輕量行動（針對用戶目前最需補充嘅主屬性，貼合現時體力）。",
-    "- 第 4 張：輕鬆有趣嘅 5–15 分鐘「奇遇小任務」（完全唔關公事都冇問題，例如搵間新餐廳 Bookmark、聽首新歌、學個冷知識）。",
-    "回傳純 JSON Object：{\"bounties\": [ { \"title\": \"20字內超具體微行動\", \"description\": \"32字內輕鬆說明\", \"stat\": \"STR|INT|VIT|CHA\", \"rank\": \"C|D\", \"xp\": 15-35, \"gold\": 8-18, \"staminaCost\": 0|1, \"durationMin\": 3|5|10|15, \"tag\": \"4字標籤如5分鐘清障\" } ] }",
+    "- 第 1–2 張：3–5 分鐘極速微任務（0 AP，xp 5–8，gold 2–4，例如清 15 張截圖、伸展肩頸、整理銀包、Send 句問候、睇 3 分鐘預告／精華）。",
+    "- 第 3 張：10 分鐘輕量行動（xp 10–15，gold 5–8，針對用戶目前最需補充嘅主屬性，貼合現時體力）。",
+    "- 第 4 張：輕鬆有趣嘅 5–15 分鐘「奇遇小任務」（xp 6–14，完全唔關公事都冇問題，例如搵間新餐廳 Bookmark、聽首新歌、學個冷知識；如有當前身處區域可結合該區特色）。",
+    "回傳純 JSON Object：{\"bounties\": [ { \"title\": \"20字內超具體微行動\", \"description\": \"32字內輕鬆說明\", \"stat\": \"STR|INT|VIT|CHA\", \"rank\": \"C|D\", \"xp\": 5-15, \"gold\": 2-8, \"staminaCost\": 0|1, \"durationMin\": 3|5|10|15, \"tag\": \"4字標籤如5分鐘清障\" } ] }",
   ].join("\n");
 
   const userPrompt = [
     intelBlock,
+    zoneHint,
     `剩餘行動力：${state.stamina}/${state.maxStamina}`,
     `屬性現況：${statLines}`,
     `現有無期限清單數量：${collectionTasks.length}`,
     `\n用戶長期記憶：\n${memoryBlock}`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const res = await callGenerateContent(
     {
@@ -293,19 +302,25 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
   }
 
   const list = Array.isArray(parsed) ? parsed : (parsed?.bounties || []);
-  const results = list.slice(0, 4).map((b, idx) => ({
-    id: `ai-bounty-${Date.now().toString(36)}-${idx}`,
-    kind: "fresh",
-    title: String(b.title || "5 分鐘公會小任務").slice(0, 50),
-    description: String(b.description || "").slice(0, 100),
-    stat: ["STR", "INT", "VIT", "CHA"].includes(b.stat) ? b.stat : "CHA",
-    rank: ["B", "C", "D"].includes(b.rank) ? b.rank : "D",
-    xp: Math.max(15, Math.min(45, Math.round(Number(b.xp) || 20))),
-    gold: Math.max(8, Math.min(25, Math.round(Number(b.gold) || 10))),
-    staminaCost: Math.max(0, Math.min(1, Math.round(Number(b.staminaCost) ?? 0))),
-    durationMin: Math.max(2, Math.min(20, Math.round(Number(b.durationMin) || 5))),
-    badge: `AI 微委託 · ${String(b.tag || (idx === 3 ? "奇遇小任務" : "極速完成")).slice(0, 10)}`,
-  }));
+  const results = list.slice(0, 4).map((b, idx) => {
+    const dur = Math.max(2, Math.min(20, Math.round(Number(b.durationMin) || 5)));
+    const defaultXp = dur <= 5 ? 6 : 12;
+    const xp = Math.max(5, Math.min(15, Math.round(Number(b.xp) || defaultXp)));
+    return {
+      id: `ai-bounty-${Date.now().toString(36)}-${idx}`,
+      kind: "fresh",
+      isMicro: true,
+      title: String(b.title || "5 分鐘公會小任務").slice(0, 50),
+      description: String(b.description || "").slice(0, 100),
+      stat: ["STR", "INT", "VIT", "CHA"].includes(b.stat) ? b.stat : "CHA",
+      rank: xp >= 11 ? "C" : "D",
+      xp,
+      gold: Math.max(2, Math.min(8, Math.round(Number(b.gold) || Math.round(xp * 0.5)))),
+      staminaCost: Math.max(0, Math.min(1, Math.round(Number(b.staminaCost) ?? (dur >= 12 ? 1 : 0)))),
+      durationMin: dur,
+      badge: `AI 微委託 · ${String(b.tag || (idx === 3 ? "奇遇小任務" : "極速完成")).slice(0, 10)}`,
+    };
+  });
 
   recordDiag({
     source: "Gemini AI · Bounties",

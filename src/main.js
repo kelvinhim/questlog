@@ -7,7 +7,7 @@
  * - Interactive Apple Shortcuts setup cards + EMTMENA shared workspace hard protection
  */
 
-import { buildDefaultBounties } from "./domain/bountyBoard.js";
+import { buildDefaultBounties, DAILY_MICRO_XP_CAP } from "./domain/bountyBoard.js";
 import { organizeQuests } from "./domain/classifier.js";
 import { buildDemoWorkspace } from "./domain/demoData.js";
 import { buildTaskFingerprint } from "./domain/scoring.js";
@@ -31,6 +31,12 @@ import {
   setServiceHealth,
   subscribeDiagnostics,
 } from "./services/diagnostics.js";
+import {
+  buildFieldEncounterBounties,
+  HK_ZONES,
+  requestCurrentLocation,
+  resolveZoneFromCoords,
+} from "./services/fieldExplorer.js";
 import {
   getFirebaseStatus,
   initFirebaseService,
@@ -94,6 +100,7 @@ let aiReviewing = false;
 let aiOverviewRunning = false;
 let aiBountiesLoading = false;
 let aiDayOneLoading = false;
+let fieldScanning = false;
 let acceptingBountyId = null;
 let pendingDueSlot = null;
 let toastTimer = null;
@@ -184,8 +191,14 @@ function hasTodoistConfigured() {
 }
 
 function getCurrentBounties(organized) {
-  const bState = state.bountyState || { dismissedIds: [], aiBounties: [], rerollCount: 0 };
+  const bState = state.bountyState || {
+    dismissedIds: [],
+    aiBounties: [],
+    fieldBounties: [],
+    rerollCount: 0,
+  };
   const dismissed = new Set(bState.dismissedIds || []);
+  const fieldActive = (bState.fieldBounties || []).filter((b) => !dismissed.has(b.id));
   const defaults = buildDefaultBounties({
     state,
     collectionTasks: organized.buckets.collections || [],
@@ -198,9 +211,9 @@ function getCurrentBounties(organized) {
     const slicedOrBacklog = defaults
       .filter((b) => b.kind === "backlog" || String(b.id).startsWith("slice-"))
       .slice(0, 1);
-    return [...aiFresh.slice(0, 4), ...slicedOrBacklog];
+    return [...fieldActive, ...aiFresh.slice(0, 4), ...slicedOrBacklog];
   }
-  return defaults;
+  return [...fieldActive, ...defaults];
 }
 
 function appendMemoryInsight(text, source = "AI 學習") {
@@ -305,14 +318,29 @@ async function refreshLiveIntel({ force = false, notify = false } = {}) {
 
 function renderAll() {
   const todayHK = getHKDateStr();
+  let rolledOver = false;
   if (state.lastStaminaResetDate !== todayHK) {
     state.stamina = state.maxStamina;
     state.lastStaminaResetDate = todayHK;
-    persistLocalState(state);
+    rolledOver = true;
+  }
+  if (state.lastMicroXpDate !== todayHK) {
+    state.dailyMicroXp = 0;
+    state.lastMicroXpDate = todayHK;
+    rolledOver = true;
   }
   if (!state.bountyState || state.bountyState.date !== todayHK) {
-    state.bountyState = { date: todayHK, dismissedIds: [], aiBounties: [], rerollCount: 0 };
+    state.bountyState = {
+      date: todayHK,
+      dismissedIds: [],
+      aiBounties: [],
+      fieldBounties: [],
+      fieldZone: null,
+      rerollCount: 0,
+    };
+    rolledOver = true;
   }
+  if (rolledOver) persistLocalState(state);
 
   const { user } = getFirebaseStatus();
   const organized = getOrganizedQuests();
@@ -345,6 +373,10 @@ function renderAll() {
         isExpanded,
         isGeneratingAi: aiBountiesLoading,
         acceptingId: acceptingBountyId,
+        dailyMicroXp: state.dailyMicroXp || 0,
+        dailyMicroXpCap: DAILY_MICRO_XP_CAP,
+        activeFieldZone: state.bountyState.fieldZone || null,
+        isScanningField: fieldScanning,
       });
     } else {
       bountySlot.innerHTML = "";
@@ -355,6 +387,8 @@ function renderAll() {
     statsListEl: $("statsList"),
     substatsListEl: $("substatsList"),
     quickHabitsEl: $("quickHabitsGrid"),
+    exploredZonesEl: $("exploredZonesList"),
+    exploredZonesCountEl: $("exploredZonesCount"),
     state,
   });
 
@@ -568,13 +602,31 @@ async function handleCompleteTask(taskId) {
 
   workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== String(taskId));
   const rpg = quest._rpg;
+  const labels = quest.labels || [];
+  const isField = Boolean(rpg.isFieldQuest) || labels.some((l) => /^field$/i.test(l));
+  const isMicro = !isField && (Boolean(rpg.isMicro) || labels.some((l) => /^micro$/i.test(l)));
+
+  let awardedXp = rpg.xp;
+  let microCapHit = false;
+  if (isMicro) {
+    const todayHK = getHKDateStr();
+    if (state.lastMicroXpDate !== todayHK) {
+      state.dailyMicroXp = 0;
+      state.lastMicroXpDate = todayHK;
+    }
+    const remaining = Math.max(0, DAILY_MICRO_XP_CAP - (state.dailyMicroXp || 0));
+    awardedXp = Math.min(rpg.xp, remaining);
+    state.dailyMicroXp = (state.dailyMicroXp || 0) + awardedXp;
+    microCapHit = awardedXp < rpg.xp;
+  }
+
   const { leveledUp, wasEmptyStamina, substatChanges } = grantRewards({
-    xp: rpg.xp,
+    xp: awardedXp,
     gold: rpg.gold,
     stat: rpg.stat,
     staminaCost: rpg.staminaCost,
     statBoost: rpg.rank === "S" || rpg.rank === "A" ? 2 : 1,
-    logText: `完成 [${rpg.rank}/${rpg.stat}] ${quest.content} (+${rpg.xp} XP)`,
+    logText: `完成 [${rpg.rank}/${rpg.stat}] ${quest.content} (+${awardedXp} XP${microCapHit ? " · 今日微委託上限已滿" : ""})`,
     logKind: "quest_complete",
     logTitle: quest.content,
     substatEvent: {
@@ -585,7 +637,7 @@ async function handleCompleteTask(taskId) {
       rank: rpg.rank,
       questType: rpg.questType,
       isRecurring: Boolean(quest.due?.is_recurring),
-      fromBounty: (quest.labels || []).includes("bounty"),
+      fromBounty: labels.includes("bounty") || isMicro || isField,
     },
   });
 
@@ -595,10 +647,15 @@ async function handleCompleteTask(taskId) {
 
   if (leveledUp) {
     showToast(`LEVEL UP! 晉升 LVL ${state.level}${subHint}`, "gold");
+  } else if (microCapHit) {
+    showToast(
+      `微委託完成（+${awardedXp} XP · 今日微委託上限 ${DAILY_MICRO_XP_CAP}/${DAILY_MICRO_XP_CAP} 已滿，主線/室外探索不受限）${subHint}`,
+      "gold"
+    );
   } else if (wasEmptyStamina) {
-    showToast(`+${rpg.xp} XP · 低電量推進${subHint}`, "gold");
+    showToast(`+${awardedXp} XP · 低電量推進${subHint}`, "gold");
   } else {
-    showToast(`QUEST CLEAR! +${rpg.xp} XP (${rpg.stat})${subHint}`);
+    showToast(`QUEST CLEAR! +${awardedXp} XP (${rpg.stat})${subHint}`);
   }
 }
 
@@ -658,7 +715,7 @@ async function handleRescheduleToday(taskId) {
 }
 
 // ==========================================
-// Guild Bounty Board Actions
+// Guild Bounty Board & Outdoor Field Explorer Actions
 // ==========================================
 async function handleAcceptBounty(bountyId) {
   const organized = getOrganizedQuests();
@@ -671,6 +728,9 @@ async function handleAcceptBounty(bountyId) {
 
   try {
     const todayHK = getHKDateStr();
+    const bountyLabels = [bounty.stat];
+    if (bounty.isFieldQuest) bountyLabels.push("field");
+    else if (bounty.isMicro) bountyLabels.push("micro");
 
     if (bounty.kind === "backlog" && bounty.existingTaskId) {
       await rescheduleTodoistTaskToToday(bounty.existingTaskId, config);
@@ -688,7 +748,7 @@ async function handleAcceptBounty(bountyId) {
             content: bounty.title,
             description: bounty.description || "",
             due_date: todayHK,
-            labels: [bounty.stat],
+            labels: bountyLabels,
           },
           config
         );
@@ -699,11 +759,11 @@ async function handleAcceptBounty(bountyId) {
           id: `demo-bounty-${Date.now().toString(36)}`,
           content: bounty.title,
           description: bounty.description || "",
-          priority: 2,
-          labels: [bounty.stat, "bounty"],
+          priority: 1,
+          labels: [...bountyLabels, "bounty"],
           due: { date: todayHK },
         });
-        showToast(`已接取懸賞（示範模式）：${bounty.title}`, "gold");
+        showToast(`已接取委託（示範模式）：${bounty.title}`, "gold");
       }
     }
 
@@ -736,11 +796,12 @@ async function handleGenerateAiBounties() {
       collectionTasks: organized.buckets.collections || [],
       config,
       liveIntel,
+      fieldZone: state.bountyState?.fieldZone || null,
     });
     state.bountyState.aiBounties = generated;
     uiState.bountyExpanded = true;
     await saveState();
-    showToast(`公會發布咗 ${generated.length} 張全新個人化委託！`, "gold");
+    showToast(`公會發布咗 ${generated.length} 張全新個人化微委託！`, "gold");
   } catch (err) {
     showErrorBanner("AI 公會委託生成失敗", err.message);
     showToast("AI 靈感生成失敗", "err");
@@ -748,6 +809,114 @@ async function handleGenerateAiBounties() {
     aiBountiesLoading = false;
     renderAll();
   }
+}
+
+async function handleScanFieldArea() {
+  fieldScanning = true;
+  uiState.bountyExpanded = true;
+  renderAll();
+
+  try {
+    const coords = await requestCurrentLocation();
+    const zone = resolveZoneFromCoords(coords.lat, coords.lng);
+    const todayHK = getHKDateStr();
+    const encounters = buildFieldEncounterBounties(zone, { weather: liveIntel.weather });
+
+    state.bountyState.fieldZone = {
+      id: zone.id,
+      name: zone.name,
+      district: zone.district,
+      date: todayHK,
+      viaGps: true,
+    };
+    state.bountyState.fieldBounties = encounters;
+    state.bountyState.dismissedIds = (state.bountyState.dismissedIds || []).filter(
+      (id) => !String(id).startsWith(`field-${zone.id}-`)
+    );
+    state.lastFieldZone = { ...state.bountyState.fieldZone };
+
+    const alreadyVisited = (state.exploredZones || []).some((z) => z.id === zone.id);
+    if (!alreadyVisited) {
+      state.exploredZones = [
+        ...(state.exploredZones || []),
+        {
+          id: zone.id,
+          name: zone.name,
+          district: zone.district,
+          firstVisited: todayHK,
+          isOverseas: Boolean(zone.isOverseas),
+        },
+      ];
+      const { leveledUp } = grantRewards({
+        xp: 25,
+        gold: 15,
+        stat: "CHA",
+        staminaCost: 0,
+        statBoost: 1,
+        logText: `首次探索解鎖新區域：${zone.name}（${zone.district}）+25 XP`,
+        logKind: "quest_complete",
+        logTitle: `探索圖鑑解鎖 · ${zone.name}`,
+        substatEvent: {
+          kind: "quest_complete",
+          title: `室外探索 ${zone.name}`,
+          fromBounty: true,
+        },
+      });
+      recordDiag({
+        source: "Field Explorer",
+        ok: true,
+        summary: `GPS 解鎖新區域：${zone.name}（精度 ±${coords.accuracy}m · +25 XP）`,
+      });
+      showToast(
+        leveledUp
+          ? `新區域解鎖「${zone.name}」+25 XP · LEVEL UP!`
+          : `解鎖新區域「${zone.name}」！+25 XP · 已刷出 ${encounters.length} 張探索委託`,
+        "gold"
+      );
+    } else {
+      await saveState();
+      recordDiag({
+        source: "Field Explorer",
+        ok: true,
+        summary: `GPS 掃描區域：${zone.name}（±${coords.accuracy}m）`,
+      });
+      showToast(`已定位「${zone.name}」· 刷出 ${encounters.length} 張現場探索委託！`, "gold");
+    }
+  } catch (err) {
+    recordDiag({
+      source: "Field Explorer",
+      ok: false,
+      summary: err.message,
+    });
+    showToast(err.message, "err");
+  } finally {
+    fieldScanning = false;
+    renderAll();
+  }
+}
+
+async function handleSelectManualZone(zoneId) {
+  if (!zoneId) return;
+  const zone = HK_ZONES.find((z) => z.id === zoneId);
+  if (!zone) return;
+
+  const todayHK = getHKDateStr();
+  const encounters = buildFieldEncounterBounties(zone, { weather: liveIntel.weather });
+  state.bountyState.fieldZone = {
+    id: zone.id,
+    name: zone.name,
+    district: zone.district,
+    date: todayHK,
+    viaGps: false,
+  };
+  state.bountyState.fieldBounties = encounters;
+  state.bountyState.dismissedIds = (state.bountyState.dismissedIds || []).filter(
+    (id) => !String(id).startsWith(`field-${zone.id}-`)
+  );
+  state.lastFieldZone = { ...state.bountyState.fieldZone };
+  uiState.bountyExpanded = true;
+  await saveState();
+  showToast(`已切換「${zone.name}」· 刷出 ${encounters.length} 張區域委託（GPS 掃描可解鎖圖鑑 +25 XP）`);
 }
 
 // ==========================================
@@ -1340,6 +1509,8 @@ function bindEvents() {
       showToast("公會委託板已重新抽牌！");
     } else if (action === "ai-bounties") {
       await handleGenerateAiBounties();
+    } else if (action === "scan-field-area") {
+      await handleScanFieldArea();
     } else if (action === "complete-task") {
       await handleCompleteTask(target.dataset.id);
     } else if (action === "delete-task") {
@@ -1584,6 +1755,12 @@ function bindEvents() {
     const clearBtn = $("searchClearBtn");
     if (clearBtn) clearBtn.style.display = uiState.searchQuery ? "grid" : "none";
     renderAll();
+  });
+
+  document.addEventListener("change", async (e) => {
+    if (e.target && e.target.id === "manualZoneSelect") {
+      await handleSelectManualZone(e.target.value);
+    }
   });
 
   $("addCategoryForm")?.addEventListener("submit", handleAddCategoryRule);

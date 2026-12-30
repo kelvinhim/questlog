@@ -6,6 +6,7 @@
 
 import { computeStatStatus } from "../domain/state.js";
 import { computeSubstatDisplay, SUBSTAT_DEFS } from "../domain/substats.js";
+import { HK_ZONES } from "../services/fieldExplorer.js";
 import { escapeHtml } from "../utils/date.js";
 import { icon } from "./icons.js";
 
@@ -60,7 +61,14 @@ export function getQuickHabitById(id) {
   return QUICK_HABITS.find((h) => h.id === id) || null;
 }
 
-export function renderStatsPage({ statsListEl, substatsListEl, quickHabitsEl, state }) {
+export function renderStatsPage({
+  statsListEl,
+  substatsListEl,
+  quickHabitsEl,
+  exploredZonesEl,
+  exploredZonesCountEl,
+  state,
+}) {
   if (statsListEl) {
     statsListEl.innerHTML = Object.entries(state.stats)
       .map(([key, stat]) => {
@@ -143,5 +151,36 @@ export function renderStatsPage({ statsListEl, substatsListEl, quickHabitsEl, st
         </span>
       </button>`
     ).join("");
+  }
+
+  if (exploredZonesEl) {
+    const visitedMap = new Map(
+      (state.exploredZones || []).map((z) => [String(z.id), z])
+    );
+    const unlockedHkCount = HK_ZONES.filter((z) => visitedMap.has(z.id)).length;
+    const overseasList = (state.exploredZones || []).filter((z) => z.isOverseas);
+
+    if (exploredZonesCountEl) {
+      exploredZonesCountEl.textContent = `已解鎖 ${unlockedHkCount} / ${HK_ZONES.length} 香港區域${overseasList.length ? ` · +${overseasList.length} 海外` : ""}`;
+    }
+
+    const hkChips = HK_ZONES.map((z) => {
+      const hit = visitedMap.get(z.id);
+      return `
+        <div class="codex-zone-chip ${hit ? "unlocked" : "locked"}" title="${escapeHtml(hit ? `首次踏足：${hit.firstVisited}` : `${z.district} · 尚未實地解鎖`)}">
+          ${icon(hit ? "pin" : "lock")}
+          <span>${escapeHtml(z.name)}</span>
+        </div>`;
+    });
+
+    const overseasChips = overseasList.map(
+      (z) => `
+        <div class="codex-zone-chip unlocked overseas" title="首次踏足：${escapeHtml(z.firstVisited)}">
+          ${icon("compass")}
+          <span>${escapeHtml(z.name)}</span>
+        </div>`
+    );
+
+    exploredZonesEl.innerHTML = [...hkChips, ...overseasChips].join("");
   }
 }

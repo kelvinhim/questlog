@@ -83,7 +83,43 @@ export function estimateTaskRPGHeuristic(task) {
     score += Math.min(25, task._subtaskCount * 8);
   }
 
-  // Label hints
+  // Label hints: Outdoor Field Exploration quests are real exploration (15-20 XP, NOT micro-capped)
+  const isField = labels.some((l) => /^field$/i.test(l));
+  if (isField) {
+    return {
+      rank: "C",
+      xp: /15\s*分鐘/.test(content) ? 18 : 16,
+      gold: 8,
+      staminaCost: 1,
+      stat: detectStatHeuristic(task),
+      questType: "side",
+      questLine: "香港實地探索",
+      category: null,
+      reason: null,
+      isMicro: false,
+      isFieldQuest: true,
+      source: "heuristic",
+    };
+  }
+
+  const isMicro = labels.some((l) => /^micro$/i.test(l)) || /3\s*分鐘|5\s*分鐘|10\s*分鐘|預告|5\s*頁|3\s*句/.test(content);
+  if (isMicro) {
+    const microXp = /10\s*分鐘|15\s*分鐘/.test(content) ? 12 : 6;
+    return {
+      rank: microXp >= 12 ? "C" : "D",
+      xp: microXp,
+      gold: Math.round(microXp * 0.5),
+      staminaCost: 0,
+      stat: detectStatHeuristic(task),
+      questType: "side",
+      questLine: "公會微委託",
+      category: null,
+      reason: null,
+      isMicro: true,
+      source: "heuristic",
+    };
+  }
+
   if (/main|主線|boss|urgent|重要/i.test(labelText)) score += 22;
   if (/quick|5min|輕量|清單/i.test(labelText)) score -= 10;
 

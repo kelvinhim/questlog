@@ -49,6 +49,7 @@ const SPRITES = {
   rain: `<rect x="4" y="2" width="8" height="2"/><rect x="2" y="4" width="12" height="5"/><rect x="4" y="11" width="2" height="3" fill="var(--accent)"/><rect x="8" y="10" width="2" height="3" fill="var(--accent)"/><rect x="11" y="12" width="2" height="3" fill="var(--accent)"/>`,
   storm: `<rect x="4" y="2" width="8" height="2"/><rect x="2" y="4" width="12" height="4"/><rect x="7" y="8" width="4" height="2" fill="var(--gold-bright)"/><rect x="5" y="10" width="5" height="2" fill="var(--gold-bright)"/><rect x="6" y="12" width="3" height="3" fill="var(--gold-bright)"/>`,
   ball: `<rect x="5" y="1" width="6" height="2"/><rect x="3" y="3" width="10" height="2"/><rect x="1" y="5" width="14" height="6"/><rect x="3" y="11" width="10" height="2"/><rect x="5" y="13" width="6" height="2"/><rect x="6" y="6" width="4" height="4" fill="var(--bg-canvas)"/><rect x="3" y="4" width="2" height="2" fill="var(--bg-canvas)"/><rect x="11" y="4" width="2" height="2" fill="var(--bg-canvas)"/><rect x="3" y="10" width="2" height="2" fill="var(--bg-canvas)"/><rect x="11" y="10" width="2" height="2" fill="var(--bg-canvas)"/>`,
+  pin: `<rect x="5" y="1" width="6" height="2"/><rect x="3" y="3" width="10" height="5"/><rect x="4" y="8" width="8" height="2"/><rect x="5" y="10" width="6" height="2"/><rect x="6" y="12" width="4" height="2"/><rect x="7" y="14" width="2" height="1"/><rect x="6" y="4" width="4" height="3" fill="var(--bg-canvas)"/>`,
 };
 
 export const CATEGORY_ICON_CHOICES = [

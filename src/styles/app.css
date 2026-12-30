@@ -2640,3 +2640,146 @@ code {
   color: var(--ok);
   box-shadow: 0 0 0 1px var(--ok-dark);
 }
+
+.bounty-meta-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.micro-cap-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 7px;
+  background: rgba(15, 13, 14, 0.88);
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 1px rgba(247, 206, 86, 0.45);
+}
+
+.micro-cap-pill.capped {
+  color: var(--warn);
+  background: rgba(54, 24, 16, 0.85);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+
+/* Outdoor Field Explorer Bar inside Bounty Board */
+.field-explorer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px;
+  background: rgba(12, 18, 14, 0.88);
+  box-shadow: 0 0 0 2px #2c5f3f, 0 0 0 4px var(--px-border-outer);
+}
+
+.field-scan-btn {
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #27884e 0%, #175c32 100%);
+  color: #f0fff5;
+  box-shadow:
+    0 0 0 2px #5ee38d,
+    0 0 0 4px var(--px-border-outer),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.field-zone-select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: rgba(18, 15, 16, 0.94);
+  color: var(--keycap-bg);
+}
+
+.field-zone-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 6px 9px;
+  background: rgba(16, 40, 26, 0.86);
+  box-shadow: 0 0 0 2px #3cc470;
+  font-size: 11.5px;
+}
+
+.field-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: #86f7a8;
+}
+
+.field-zone-hint {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.bounty-card.kind-field {
+  background: rgba(14, 29, 20, 0.92);
+  box-shadow:
+    0 0 0 2px #46cf79,
+    0 0 0 4px var(--px-border-outer);
+}
+
+.bounty-origin-tag.field {
+  background: rgba(34, 92, 56, 0.85);
+  color: #9bfbc0;
+  box-shadow: 0 0 0 1px #46cf79;
+}
+
+/* Hong Kong World Exploration Codex (Stats Page) */
+.world-codex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.codex-zone-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(15, 13, 14, 0.85);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  min-width: 0;
+}
+
+.codex-zone-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-zone-chip.locked {
+  color: var(--text-tertiary);
+  opacity: 0.65;
+}
+
+.codex-zone-chip.unlocked {
+  background: rgba(20, 48, 30, 0.92);
+  color: #9bfbc0;
+  box-shadow:
+    0 0 0 2px #46cf79,
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.codex-zone-chip.unlocked.overseas {
+  background: rgba(48, 36, 14, 0.92);
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 2px var(--gold-bright);
+}
+

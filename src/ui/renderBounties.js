@@ -4,6 +4,7 @@
  * clicks Confirm ("接取今日做" or "接取並寫入 Todoist").
  */
 
+import { HK_ZONES } from "../services/fieldExplorer.js";
 import { escapeHtml } from "../utils/date.js";
 import { icon } from "./icons.js";
 
@@ -14,18 +15,40 @@ export function renderBountyBoard({
   isExpanded = true,
   isGeneratingAi = false,
   acceptingId = null,
+  dailyMicroXp = 0,
+  dailyMicroXpCap = 45,
+  activeFieldZone = null,
+  isScanningField = false,
 }) {
   if (!container) return;
 
   const isLightDay = todayCount <= 3;
+  const microCapped = dailyMicroXp >= dailyMicroXpCap;
   const headerSubtitle = isLightDay
-    ? `今日委託較鬆動（${todayCount} 項）· 全部都係 3–15 分鐘即做即完成嘅零散小任務`
-    : `今日已有 ${todayCount} 項任務 · 順手揀張 3–10 分鐘小任務輕鬆賺 XP`;
+    ? `今日委託較鬆動（${todayCount} 項）· 3–15 分鐘零散微委託（+5–15 XP）`
+    : `今日已有 ${todayCount} 項任務 · 順手揀張微委託或掃描室外區域奇遇`;
+
+  const zoneOptionsHtml = [
+    `<option value="">手動揀香港地區...</option>`,
+    ...HK_ZONES.map(
+      (z) =>
+        `<option value="${escapeHtml(z.id)}" ${activeFieldZone?.id === z.id ? "selected" : ""}>${escapeHtml(z.name)}（${escapeHtml(z.district)}）</option>`
+    ),
+  ].join("");
+
+  const activeZoneBannerHtml = activeFieldZone
+    ? `
+      <div class="field-zone-banner">
+        <span class="field-zone-pill">${icon("pin")}<span>${escapeHtml(activeFieldZone.name)}${activeFieldZone.district ? ` · ${escapeHtml(activeFieldZone.district)}` : ""}</span></span>
+        <span class="field-zone-hint">${activeFieldZone.viaGps ? "GPS 實地掃描" : "手動切換地區"} · 已刷出該區現場探索委託</span>
+      </div>`
+    : "";
 
   const cardsHtml = bounties.length
     ? bounties
         .map((b) => {
           const isBacklog = b.kind === "backlog";
+          const isField = Boolean(b.isFieldQuest);
           const isBusy = acceptingId === b.id;
           const btnLabel = isBusy
             ? "同步中..."
@@ -33,15 +56,19 @@ export function renderBountyBoard({
               ? "接取今日做"
               : "接取並寫入 Todoist";
           const durText = b.durationMin ? `${b.durationMin}分鐘` : "輕量";
+          const cardClass = isField ? "kind-field" : isBacklog ? "kind-backlog" : "kind-fresh";
+          const tagClass = isField ? "field" : isBacklog ? "backlog" : "fresh";
+          const tagIcon = isField ? "pin" : isBacklog ? "layers" : "sparkles";
+
           return `
-            <article class="bounty-card ${isBacklog ? "kind-backlog" : "kind-fresh"}">
+            <article class="bounty-card ${cardClass}">
               <div class="bounty-top">
                 <div class="quest-top-line" style="margin-bottom:0;">
                   <span class="rank-badge rank-${b.rank}">RANK ${b.rank}</span>
                   <span class="stat-pill stat-${b.stat}">${b.stat}</span>
                   <span class="bounty-time-pill">${icon("clock")}${escapeHtml(durText)}</span>
-                  <span class="bounty-origin-tag ${isBacklog ? "backlog" : "fresh"}">
-                    ${icon(isBacklog ? "layers" : "sparkles")}${escapeHtml(b.badge)}
+                  <span class="bounty-origin-tag ${tagClass}">
+                    ${icon(tagIcon)}${escapeHtml(b.badge)}
                   </span>
                 </div>
                 <div class="quest-rewards">
@@ -54,7 +81,7 @@ export function renderBountyBoard({
               ${b.description ? `<div class="quest-desc">${escapeHtml(b.description)}</div>` : ""}
 
               <div class="bounty-actions">
-                <button type="button" class="btn ${isBacklog ? "btn-primary" : "btn-gold"} btn-sm" data-action="accept-bounty" data-bounty-id="${escapeHtml(b.id)}" ${isBusy ? "disabled" : ""}>
+                <button type="button" class="btn ${isField ? "btn-primary" : isBacklog ? "btn-primary" : "btn-gold"} btn-sm" data-action="accept-bounty" data-bounty-id="${escapeHtml(b.id)}" ${isBusy ? "disabled" : ""}>
                   ${icon(isBusy ? "refresh" : "plus", isBusy ? "spin" : "")}<span>${btnLabel}</span>
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" data-action="dismiss-bounty" data-bounty-id="${escapeHtml(b.id)}" ${isBusy ? "disabled" : ""}>
@@ -67,7 +94,7 @@ export function renderBountyBoard({
     : `
       <div class="empty-state">
         ${icon("compass")}
-        <div>今日微委託已全部睇完！按「重抽」或「AI 靈感」即出新一批 3–15 分鐘小任務。</div>
+        <div>今日微委託已全部睇完！按「重抽」、「AI 靈感」或「室外掃描」刷新新委託。</div>
       </div>`;
 
   container.innerHTML = `
@@ -83,7 +110,12 @@ export function renderBountyBoard({
         isExpanded
           ? `
         <div class="bounty-subrow">
-          <span class="collections-hint">${escapeHtml(headerSubtitle)}</span>
+          <div class="bounty-meta-col">
+            <span class="collections-hint">${escapeHtml(headerSubtitle)}</span>
+            <span class="micro-cap-pill ${microCapped ? "capped" : ""}">
+              ${icon("bolt")}<span>今日微委託 XP 上限：${dailyMicroXp} / ${dailyMicroXpCap}${microCapped ? "（已滿 · 主線/探索不受限）" : ""}</span>
+            </span>
+          </div>
           <div style="display:flex; gap:6px; flex-shrink:0;">
             <button type="button" class="btn-micro" data-action="reroll-bounties">
               ${icon("refresh")}<span>重抽</span>
@@ -93,6 +125,18 @@ export function renderBountyBoard({
             </button>
           </div>
         </div>
+
+        <div class="field-explorer-bar">
+          <button type="button" class="btn-micro field-scan-btn" data-action="scan-field-area" ${isScanningField ? "disabled" : ""}>
+            ${icon(isScanningField ? "refresh" : "pin", isScanningField ? "spin" : "")}
+            <span>${isScanningField ? "掃描位置中..." : "室外探索掃描"}</span>
+          </button>
+          <select id="manualZoneSelect" class="field-zone-select" aria-label="手動選擇香港探索區域">
+            ${zoneOptionsHtml}
+          </select>
+        </div>
+        ${activeZoneBannerHtml}
+
         <div class="bounty-list">${cardsHtml}</div>`
           : ""
       }
