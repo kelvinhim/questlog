@@ -1872,20 +1872,36 @@ async function handleSendCommander() {
 // ==========================================
 // PWA In-App Refresh, Version Check & Pull-to-Refresh (No Force-Quit Needed!)
 // ==========================================
+function getCurrentBuildId() {
+  return document.querySelector('meta[name="ql-build"]')?.getAttribute("content")?.trim() || "";
+}
+
+function getShortVersionTag(buildId) {
+  const m = String(buildId || "").match(/(v\d+[a-z0-9-]*)$/i);
+  return m ? m[1] : buildId || "v?";
+}
+
 async function checkForNewAppVersion({ notifyIfLatest = false } = {}) {
   try {
-    const currentBuild = document.querySelector('meta[name="ql-build"]')?.getAttribute("content") || "";
+    const currentBuild = getCurrentBuildId();
     const resp = await fetch(`./index.html?ql_chk=${Date.now()}`, { cache: "no-store" });
     if (!resp.ok) return false;
     const html = await resp.text();
     const match = html.match(/<meta\s+name="ql-build"\s+content="([^"]+)"/i);
     const remoteBuild = match ? match[1].trim() : "";
     if (remoteBuild && currentBuild && remoteBuild !== currentBuild) {
-      $("appUpdateBanner")?.classList.add("visible");
-      showToast("發現新版 QuestLog！點擊頂部「立即套用新版」更新", "gold");
+      const banner = $("appUpdateBanner");
+      if (banner) {
+        const span = banner.querySelector("span");
+        if (span) {
+          span.textContent = `發現新版 ${getShortVersionTag(remoteBuild)}（現正使用 ${getShortVersionTag(currentBuild)}）！唔使 Quit App 直接更新：`;
+        }
+        banner.classList.add("visible");
+      }
+      showToast(`發現新版 QuestLog (${getShortVersionTag(remoteBuild)})！點頂部「立即套用新版」`, "gold");
       return true;
     }
-    if (notifyIfLatest) showToast("目前已經係最新版本 QuestLog");
+    if (notifyIfLatest) showToast(`目前已經係最新版本 (${currentBuild || "latest"})`);
     return false;
   } catch {
     return false;
@@ -3340,6 +3356,14 @@ function bindEvents() {
 }
 
 function mountStaticChromeIcons() {
+  const buildId = getCurrentBuildId();
+  if ($("appVersionBadge") && buildId) {
+    $("appVersionBadge").textContent = getShortVersionTag(buildId);
+    $("appVersionBadge").title = `目前版本：${buildId}`;
+  }
+  if ($("settingsVersionLabel") && buildId) {
+    $("settingsVersionLabel").textContent = `目前版本：${buildId}`;
+  }
   $("brandMark").innerHTML = `<img src="./assets/icons/apple-touch-icon-180.png?v=2" alt="QuestLog HD-2D RPG icon" />`;
   if ($("topCommanderBtn")) $("topCommanderBtn").innerHTML = `${icon("bot")}<span>AI</span>`;
   $("topRefreshBtn").innerHTML = icon("refresh");

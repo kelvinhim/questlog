@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="ql-build" content="20261230-v16" />
+  <meta name="ql-build" content="20261230-v17" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
@@ -29,7 +29,10 @@
       <div class="brand">
         <div id="brandMark" class="brand-mark"></div>
         <div class="brand-text">
-          <h1>QUESTLOG</h1>
+          <div class="brand-title-row">
+            <h1>QUESTLOG</h1>
+            <span id="appVersionBadge" class="version-pill">v17</span>
+          </div>
           <div id="topbarPageSub" class="brand-sub">今日總覽</div>
         </div>
       </div>
@@ -442,6 +445,7 @@
         <section class="panel">
           <div class="panel-head">
             <h2 class="panel-title">GOOGLE 帳號、iOS PWA 登入與更新</h2>
+            <span id="settingsVersionLabel" class="field-hint mono">v17</span>
           </div>
           <div id="accountInfo" style="font-size:13px; color:var(--text-secondary); margin-bottom:10px;"></div>
           <div class="btn-row" style="margin-bottom:8px;">
