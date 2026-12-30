@@ -8,6 +8,7 @@
  */
 
 import { daysSinceIsoHK, getHKDateStr } from "../utils/date.js";
+import { createInitialRpgWorld, normalizeRpgWorld } from "./rpgWorld.js";
 import { createInitialSubstats, normalizeSubstats } from "./substats.js";
 
 export const DEFAULT_CATEGORY_RULES = [
@@ -95,7 +96,7 @@ export const DEFAULT_BOUNTY_STATE = {
 };
 
 export const DEFAULT_STATE = {
-  schemaVersion: 5,
+  schemaVersion: 6,
   level: 1,
   xp: 0,
   gold: 120,
@@ -106,6 +107,7 @@ export const DEFAULT_STATE = {
   lastMicroXpDate: getHKDateStr(),
   exploredZones: [],
   lastFieldZone: null,
+  rpgWorld: createInitialRpgWorld(),
   stats: {
     STR: {
       value: 65,
@@ -202,11 +204,12 @@ export function normalizeState(raw) {
   const merged = {
     ...base,
     ...raw,
-    schemaVersion: 5,
+    schemaVersion: 6,
     maxStamina: Math.max(3, Math.min(12, Number(raw.maxStamina) || 6)),
     dailyMicroXp: isSameMicroDay ? Math.max(0, Math.round(Number(raw.dailyMicroXp) || 0)) : 0,
     lastMicroXpDate: todayHK,
     exploredZones: normalizedZones,
+    rpgWorld: normalizeRpgWorld(raw.rpgWorld),
     lastFieldZone:
       raw.lastFieldZone && typeof raw.lastFieldZone === "object" && raw.lastFieldZone.id
         ? {

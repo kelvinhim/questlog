@@ -3,6 +3,7 @@
  * Ivory LVL Keycap, Gold Counter, Segmented XP Bar, Action Points Pips, and 4 Mini Stats.
  */
 
+import { computeHeroCombatStats, getCurrentBossSpec } from "../domain/rpgWorld.js";
 import { computeStatStatus, getNextLevelXp, getOperatorRankTitle } from "../domain/state.js";
 import { escapeHtml, getHKDisplayDate } from "../utils/date.js";
 import { icon } from "./icons.js";
@@ -43,6 +44,25 @@ export function renderHud(container, { state, user }) {
       `;
     })
     .join("");
+
+  const boss = state.rpgWorld ? getCurrentBossSpec(state.rpgWorld) : null;
+  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld) : null;
+  const pet = state.rpgWorld?.pet;
+  const bossPct = boss ? Math.max(0, Math.min(100, Math.round((boss.hp / boss.maxHp) * 100))) : 0;
+
+  const adventureStripHtml = boss
+    ? `
+      <button type="button" class="hud-adventure-strip" data-action="goto-stats" title="前往角色頁查看討伐戰、裝備與戰寵">
+        <div class="hud-adv-left">
+          <span class="hud-adv-tag">${icon("flame")}討伐：${escapeHtml(boss.name)}</span>
+          <div class="hud-adv-bar"><div class="hud-adv-fill" style="width:${bossPct}%;"></div></div>
+        </div>
+        <div class="hud-adv-right mono">
+          <span>HP ${boss.hp}/${boss.maxHp}</span>
+          <span style="color:var(--gold-bright);">ATK ${combat.totalAtk} · ${escapeHtml(pet?.name || "阿柴")} LV.${pet?.level || 1}</span>
+        </div>
+      </button>`
+    : "";
 
   container.innerHTML = `
     <div class="hud-scene-strip">
@@ -93,6 +113,7 @@ export function renderHud(container, { state, user }) {
       </div>
     </div>
 
+    ${adventureStripHtml}
     <div class="hud-mini-stats">${miniStatsHtml}</div>
     </div>
   `;

@@ -10,6 +10,13 @@
 import { buildDefaultBounties, DAILY_MICRO_XP_CAP } from "./domain/bountyBoard.js";
 import { organizeQuests } from "./domain/classifier.js";
 import { buildDemoWorkspace } from "./domain/demoData.js";
+import {
+  applyBossAttack,
+  careForPet,
+  computeHeroCombatStats,
+  forgeSlotGear,
+  purchaseOrEquipGear,
+} from "./domain/rpgWorld.js";
 import { buildTaskFingerprint } from "./domain/scoring.js";
 import {
   getNextLevelXp,
@@ -86,10 +93,14 @@ import {
   renderMemoryInsightsList,
   renderShortcutsSetupCards,
 } from "./ui/renderLogAndSettings.js";
+import { renderRpgWorldPanel } from "./ui/renderRpgWorld.js";
 import { getQuickHabitById, renderStatsPage } from "./ui/renderStats.js";
 import { renderQuestBoard } from "./ui/renderTasks.js";
 import { renderTopIntel } from "./ui/renderTopIntel.js";
 import { escapeHtml, getHKDateStr, getHKDateTimeStr } from "./utils/date.js";
+
+const BOOT_TIMESTAMP = Date.now();
+const completingTaskIds = new Set();
 
 let state = loadLocalState();
 let config = loadLocalConfig();
@@ -101,9 +112,14 @@ let aiOverviewRunning = false;
 let aiBountiesLoading = false;
 let aiDayOneLoading = false;
 let fieldScanning = false;
+let commanderSending = false;
+let fullRefreshing = false;
 let acceptingBountyId = null;
 let pendingDueSlot = null;
+let pendingMatchedTasks = [];
 let toastTimer = null;
+let lastTapActionKey = "";
+let lastTapActionAt = 0;
 
 const liveIntel = {
   calendar: getHKCalendarContext(),
@@ -120,6 +136,9 @@ const uiState = {
   statFilter: "ALL",
   typeFilter: "ALL",
   tagFilter: "ALL",
+  filtersOpen: false,
+  eveningFocus: false,
+  activeGearSlot: "weapon",
   bountyExpanded: null, // null = auto (open when today <= 3)
   mufcExpanded: false,
   confirmDeleteId: null,
@@ -383,14 +402,49 @@ function renderAll() {
     }
   }
 
+  renderRpgWorldPanel({
+    container: $("rpgWorldSlot"),
+    state,
+    activeGearSlot: uiState.activeGearSlot,
+  });
+
   renderStatsPage({
     statsListEl: $("statsList"),
     substatsListEl: $("substatsList"),
     quickHabitsEl: $("quickHabitsGrid"),
+    activityHeatmapEl: $("activityHeatmap"),
+    activityStreakEl: $("activityStreakLabel"),
     exploredZonesEl: $("exploredZonesList"),
     exploredZonesCountEl: $("exploredZonesCount"),
     state,
   });
+
+  // Sync Collapsible Filter Drawer & Evening Focus Toggle UI
+  const activeFilterCount =
+    (uiState.searchQuery ? 1 : 0) +
+    (uiState.statFilter !== "ALL" ? 1 : 0) +
+    (uiState.typeFilter !== "ALL" ? 1 : 0) +
+    (uiState.tagFilter !== "ALL" ? 1 : 0);
+  const drawerEl = $("filterDrawer");
+  if (drawerEl) {
+    drawerEl.classList.toggle("filter-drawer-hidden", !(uiState.filtersOpen || activeFilterCount > 0));
+  }
+  const filterBtn = $("filterToggleBtn");
+  if (filterBtn) {
+    filterBtn.setAttribute("aria-expanded", uiState.filtersOpen || activeFilterCount > 0 ? "true" : "false");
+    filterBtn.classList.toggle("btn-focus-active", activeFilterCount > 0);
+    filterBtn.innerHTML = `${icon("filter")}<span>${activeFilterCount > 0 ? `篩選(${activeFilterCount})` : "篩選"}</span>`;
+  }
+  const focusBtn = $("eveningFocusBtn");
+  if (focusBtn) {
+    focusBtn.classList.toggle("btn-focus-active", uiState.eveningFocus);
+    focusBtn.innerHTML = `${icon("moon")}<span>${uiState.eveningFocus ? "極簡中" : "極簡"}</span>`;
+  }
+  const refreshBtn = $("topRefreshBtn");
+  if (refreshBtn) {
+    refreshBtn.disabled = fullRefreshing;
+    refreshBtn.innerHTML = `${icon("refresh", fullRefreshing ? "spin" : "")}`;
+  }
 
   renderLogPage({
     aiBriefingsEl: $("aiBriefingsList"),
@@ -481,8 +535,13 @@ function grantRewards({
   logKind = "quest_complete",
   logTitle = "",
   substatEvent = null,
+  attackBoss = true,
+  skipSave = false,
 }) {
   const todayHK = getHKDateStr();
+  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld) : { goldBonusPct: 0 };
+  const finalGold = Math.max(0, Math.round(gold * (1 + (combat.goldBonusPct || 0) / 100)));
+
   if (logText) {
     state.logs.unshift({
       time: getHKDateTimeStr(),
@@ -497,7 +556,7 @@ function grantRewards({
   }
 
   state.xp += Math.max(0, Math.round(xp));
-  state.gold += Math.max(0, Math.round(gold));
+  state.gold += finalGold;
 
   const wasEmptyStamina = state.stamina <= 0;
   const wasLowStamina = state.stamina <= 2;
@@ -506,6 +565,29 @@ function grantRewards({
   if (stat && state.stats[stat]) {
     state.stats[stat].value = Math.min(100, state.stats[stat].value + statBoost);
     state.stats[stat].lastDone = new Date().toISOString();
+  }
+
+  // Launch Hero Attack on current Pixel Boss for real completed quests/habits
+  let bossResult = null;
+  if (attackBoss && state.rpgWorld && (logKind === "quest_complete" || logKind === "habit")) {
+    bossResult = applyBossAttack(state.rpgWorld, {
+      xp: Math.max(8, xp),
+      stat,
+      label: logTitle || logText || "任務",
+    });
+    if (bossResult.defeated && bossResult.bonusGold > 0) {
+      state.gold += bossResult.bonusGold;
+      state.logs.unshift({
+        time: getHKDateTimeStr(),
+        dateStr: todayHK,
+        kind: "boss_slay",
+        title: `討伐魔物：${bossResult.defeatedName}`,
+        stat,
+        xp: 0,
+        text: `成功討伐「${bossResult.defeatedName}」，獲得額外懸賞 +${bossResult.bonusGold}G！`,
+      });
+      state.logs = state.logs.slice(0, 100);
+    }
   }
 
   // Dynamic Sub-Attributes react organically to behavior
@@ -525,8 +607,8 @@ function grantRewards({
     leveledUp = true;
   }
 
-  saveState();
-  return { leveledUp, wasEmptyStamina, substatChanges };
+  if (!skipSave) saveState();
+  return { leveledUp, wasEmptyStamina, substatChanges, bossResult, finalGold };
 }
 
 function switchTab(tabName) {
@@ -584,78 +666,106 @@ async function runTodoistSync({ notify = false, triggerAi = true } = {}) {
   }
 }
 
-async function handleCompleteTask(taskId) {
-  const quest = findQuestById(taskId);
-  if (!quest) return;
+async function handleCompleteTask(taskId, { silent = false, skipSave = false } = {}) {
+  const key = String(taskId);
+  if (completingTaskIds.has(key)) return null;
+  const quest = findQuestById(key);
+  if (!quest) return null;
 
-  const cardEl = document.querySelector(`[data-quest-id="${CSS.escape(String(taskId))}"]`);
+  completingTaskIds.add(key);
+  const cardEl = document.querySelector(`[data-quest-id="${CSS.escape(key)}"]`);
   if (cardEl) cardEl.classList.add("completing");
 
   try {
-    await closeTodoistTask(taskId, config);
+    await closeTodoistTask(key, config);
   } catch (err) {
+    completingTaskIds.delete(key);
     if (cardEl) cardEl.classList.remove("completing");
-    showErrorBanner("完成任務同步失敗", err.message);
-    showToast("未能同步完成狀態", "err");
-    return;
-  }
-
-  workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== String(taskId));
-  const rpg = quest._rpg;
-  const labels = quest.labels || [];
-  const isField = Boolean(rpg.isFieldQuest) || labels.some((l) => /^field$/i.test(l));
-  const isMicro = !isField && (Boolean(rpg.isMicro) || labels.some((l) => /^micro$/i.test(l)));
-
-  let awardedXp = rpg.xp;
-  let microCapHit = false;
-  if (isMicro) {
-    const todayHK = getHKDateStr();
-    if (state.lastMicroXpDate !== todayHK) {
-      state.dailyMicroXp = 0;
-      state.lastMicroXpDate = todayHK;
+    if (!silent) {
+      showErrorBanner("完成任務同步失敗", err.message);
+      showToast("未能同步完成狀態", "err");
     }
-    const remaining = Math.max(0, DAILY_MICRO_XP_CAP - (state.dailyMicroXp || 0));
-    awardedXp = Math.min(rpg.xp, remaining);
-    state.dailyMicroXp = (state.dailyMicroXp || 0) + awardedXp;
-    microCapHit = awardedXp < rpg.xp;
+    return null;
   }
 
-  const { leveledUp, wasEmptyStamina, substatChanges } = grantRewards({
-    xp: awardedXp,
-    gold: rpg.gold,
-    stat: rpg.stat,
-    staminaCost: rpg.staminaCost,
-    statBoost: rpg.rank === "S" || rpg.rank === "A" ? 2 : 1,
-    logText: `完成 [${rpg.rank}/${rpg.stat}] ${quest.content} (+${awardedXp} XP${microCapHit ? " · 今日微委託上限已滿" : ""})`,
-    logKind: "quest_complete",
-    logTitle: quest.content,
-    substatEvent: {
-      kind: "quest_complete",
-      title: quest.content,
-      description: quest.description,
-      projectName: quest._projectName,
-      rank: rpg.rank,
-      questType: rpg.questType,
-      isRecurring: Boolean(quest.due?.is_recurring),
-      fromBounty: labels.includes("bounty") || isMicro || isField,
-    },
-  });
+  try {
+    workspace.tasks = workspace.tasks.filter((t) => String(t.id) !== key);
+    const rpg = quest._rpg;
+    const labels = quest.labels || [];
+    const isField = Boolean(rpg.isFieldQuest) || labels.some((l) => /^field$/i.test(l));
+    const isMicro = !isField && (Boolean(rpg.isMicro) || labels.some((l) => /^micro$/i.test(l)));
 
-  const subHint = substatChanges.length
-    ? ` · ${substatChanges[0].label}${substatChanges[0].delta > 0 ? `+${substatChanges[0].delta}` : substatChanges[0].delta}`
-    : "";
+    let awardedXp = rpg.xp;
+    let microCapHit = false;
+    if (isMicro) {
+      const todayHK = getHKDateStr();
+      if (state.lastMicroXpDate !== todayHK) {
+        state.dailyMicroXp = 0;
+        state.lastMicroXpDate = todayHK;
+      }
+      const remaining = Math.max(0, DAILY_MICRO_XP_CAP - (state.dailyMicroXp || 0));
+      awardedXp = Math.min(rpg.xp, remaining);
+      state.dailyMicroXp = (state.dailyMicroXp || 0) + awardedXp;
+      microCapHit = awardedXp < rpg.xp;
+    }
 
-  if (leveledUp) {
-    showToast(`LEVEL UP! 晉升 LVL ${state.level}${subHint}`, "gold");
-  } else if (microCapHit) {
-    showToast(
-      `微委託完成（+${awardedXp} XP · 今日微委託上限 ${DAILY_MICRO_XP_CAP}/${DAILY_MICRO_XP_CAP} 已滿，主線/室外探索不受限）${subHint}`,
-      "gold"
-    );
-  } else if (wasEmptyStamina) {
-    showToast(`+${awardedXp} XP · 低電量推進${subHint}`, "gold");
-  } else {
-    showToast(`QUEST CLEAR! +${awardedXp} XP (${rpg.stat})${subHint}`);
+    const res = grantRewards({
+      xp: awardedXp,
+      gold: rpg.gold,
+      stat: rpg.stat,
+      staminaCost: rpg.staminaCost,
+      statBoost: rpg.rank === "S" || rpg.rank === "A" ? 2 : 1,
+      logText: `完成 [${rpg.rank}/${rpg.stat}] ${quest.content} (+${awardedXp} XP${microCapHit ? " · 今日微委託上限已滿" : ""})`,
+      logKind: "quest_complete",
+      logTitle: quest.content,
+      skipSave,
+      substatEvent: {
+        kind: "quest_complete",
+        title: quest.content,
+        description: quest.description,
+        projectName: quest._projectName,
+        rank: rpg.rank,
+        questType: rpg.questType,
+        isRecurring: Boolean(quest.due?.is_recurring),
+        fromBounty: labels.includes("bounty") || isMicro || isField,
+      },
+    });
+
+    if (!silent) {
+      const subHint = res.substatChanges.length
+        ? ` · ${res.substatChanges[0].label}${res.substatChanges[0].delta > 0 ? `+${res.substatChanges[0].delta}` : res.substatChanges[0].delta}`
+        : "";
+      const bossHint = res.bossResult?.defeated
+        ? ` · 討伐魔物 +${res.bossResult.bonusGold}G!`
+        : res.bossResult?.damage
+          ? ` · 魔物 -${res.bossResult.damage} HP`
+          : "";
+
+      if (res.leveledUp) {
+        showToast(`LEVEL UP! 晉升 LVL ${state.level}${bossHint}${subHint}`, "gold");
+      } else if (res.bossResult?.defeated) {
+        showToast(`討伐「${res.bossResult.defeatedName}」成功！+${awardedXp} XP · +${res.bossResult.bonusGold}G`, "gold");
+      } else if (microCapHit) {
+        showToast(
+          `微委託完成（+${awardedXp} XP · 今日微委託上限 ${DAILY_MICRO_XP_CAP}/${DAILY_MICRO_XP_CAP} 已滿）${bossHint}${subHint}`,
+          "gold"
+        );
+      } else if (res.wasEmptyStamina) {
+        showToast(`+${awardedXp} XP · 低電量推進${bossHint}${subHint}`, "gold");
+      } else {
+        showToast(`QUEST CLEAR! +${awardedXp} XP (${rpg.stat})${bossHint}${subHint}`);
+      }
+    }
+
+    return {
+      quest,
+      awardedXp,
+      finalGold: res.finalGold,
+      leveledUp: res.leveledUp,
+      bossResult: res.bossResult,
+    };
+  } finally {
+    completingTaskIds.delete(key);
   }
 }
 
@@ -1100,7 +1210,116 @@ async function checkScheduledAiOverview() {
   }
 }
 
+function renderMatchConfirmModal() {
+  const listEl = $("matchConfirmList");
+  const summaryEl = $("matchSummaryBar");
+  const submitBtn = $("matchConfirmSubmitBtn");
+  if (!listEl || !summaryEl) return;
+
+  const selected = pendingMatchedTasks.filter((m) => m.checked);
+  const totalXp = selected.reduce((s, m) => s + (m.quest._rpg?.xp || 0), 0);
+  const totalGold = selected.reduce((s, m) => s + (m.quest._rpg?.gold || 0), 0);
+  const combat = state.rpgWorld ? computeHeroCombatStats(state.rpgWorld) : { totalAtk: 15 };
+  const estDmg = selected.reduce(
+    (s, m) => s + Math.max(8, Math.round((m.quest._rpg?.xp || 20) * 0.75 + combat.totalAtk * 0.65)),
+    0
+  );
+
+  summaryEl.textContent = selected.length
+    ? `已揀選 ${selected.length} 項完成 · 預計獲得 +${totalXp} XP · +${totalGold}G · 魔物傷害約 -${estDmg} HP`
+    : "請至少勾選 1 項要結算嘅任務";
+
+  if (submitBtn) {
+    submitBtn.disabled = selected.length === 0;
+  }
+
+  listEl.innerHTML = pendingMatchedTasks
+    .map(
+      (item, idx) => `
+      <label class="match-item-row">
+        <input type="checkbox" class="match-item-check" data-match-idx="${idx}" ${item.checked ? "checked" : ""} />
+        <div class="match-item-body">
+          <div class="match-item-title">${escapeHtml(item.quest.content)}</div>
+          <div class="match-item-reason">${icon("sparkles")}識別依據：${escapeHtml(item.reason)}</div>
+          <div class="match-item-rewards">
+            <span class="stat-pill stat-${item.quest._rpg?.stat || "INT"}">${item.quest._rpg?.stat || "INT"}</span>
+            <span class="rew-xp">+${item.quest._rpg?.xp || 20} XP</span>
+            <span class="rew-gold">+${item.quest._rpg?.gold || 10}G</span>
+          </div>
+        </div>
+      </label>`
+    )
+    .join("");
+}
+
+function openMatchConfirmModal(matches) {
+  pendingMatchedTasks = matches.map((m) => ({ ...m, checked: true }));
+  renderMatchConfirmModal();
+  $("matchConfirmModal")?.classList.add("open");
+}
+
+function closeMatchConfirmModal() {
+  pendingMatchedTasks = [];
+  $("matchConfirmModal")?.classList.remove("open");
+}
+
+async function handleConfirmMatchedTasks() {
+  const chosen = pendingMatchedTasks.filter((m) => m.checked);
+  if (!chosen.length) {
+    closeMatchConfirmModal();
+    return;
+  }
+
+  const submitBtn = $("matchConfirmSubmitBtn");
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "結算並同步 Todoist 中...";
+  }
+
+  let doneCount = 0;
+  let totalXp = 0;
+  let totalGold = 0;
+  let totalDmg = 0;
+  let anyLevelUp = false;
+  let defeatedBoss = "";
+
+  for (const item of chosen) {
+    const res = await handleCompleteTask(item.quest.id, { silent: true, skipSave: true });
+    if (res) {
+      doneCount += 1;
+      totalXp += res.awardedXp;
+      totalGold += res.finalGold + (res.bossResult?.bonusGold || 0);
+      totalDmg += res.bossResult?.damage || 0;
+      if (res.leveledUp) anyLevelUp = true;
+      if (res.bossResult?.defeated) defeatedBoss = res.bossResult.defeatedName;
+    }
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "確認結算並領取獎勵";
+  }
+  closeMatchConfirmModal();
+
+  if (doneCount > 0) {
+    await saveState();
+    const extras = [
+      defeatedBoss ? `討伐「${defeatedBoss}」成功!` : totalDmg ? `魔物 -${totalDmg} HP` : "",
+      anyLevelUp ? `LEVEL UP -> LV.${state.level}!` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    showToast(
+      `QUEST CLEAR! 結算 ${doneCount} 項任務 · +${totalXp} XP · +${totalGold}G${extras ? ` · ${extras}` : ""}`,
+      "gold"
+    );
+  } else {
+    showToast("未能同步關閉任務，請查看診斷紀錄", "err");
+  }
+}
+
 async function handleSendCommander() {
+  if (commanderSending) return;
   const input = $("aiInput");
   const text = input?.value.trim();
   if (!text) return;
@@ -1122,12 +1341,14 @@ async function handleSendCommander() {
       staminaCost: 0,
       logText: text,
       logKind: "note",
+      attackBoss: false,
     });
     return;
   }
 
+  commanderSending = true;
   btn.disabled = true;
-  replyBox.textContent = "指揮官讀取長期記憶並分析戰況中...";
+  replyBox.textContent = "指揮官讀取長期記憶、比對待辦清單並分析戰況中...";
 
   try {
     const organized = getOrganizedQuests();
@@ -1141,7 +1362,21 @@ async function handleSendCommander() {
     replyBox.textContent = res.reply;
     input.value = "";
 
+    // Resolve AI-matched completed tasks and pop the confirmation modal!
+    const resolvedMatches = (res.matchedDone || [])
+      .map((m) => {
+        const quest = organized.all.find((t) => String(t.id) === String(m.id));
+        return quest ? { quest, reason: m.reason } : null;
+      })
+      .filter(Boolean);
+
     let actionHtml = "";
+    if (resolvedMatches.length) {
+      actionHtml += `
+        <button type="button" class="btn btn-gold" style="margin-top:8px;" data-action="reopen-match-modal">
+          ${icon("check")}<span>確認結算 AI 識別嘅 ${resolvedMatches.length} 項已完成任務</span>
+        </button>`;
+    }
     if (res.fantastical) {
       actionHtml += `
         <a class="btn btn-fantastical" href="${buildFantasticalUrl(res.fantastical)}">
@@ -1168,14 +1403,139 @@ async function handleSendCommander() {
       staminaCost: 0,
       logText: text,
       logKind: "commander",
+      attackBoss: false,
     });
+
+    if (resolvedMatches.length) {
+      openMatchConfirmModal(resolvedMatches);
+    }
   } catch (err) {
     replyBox.className = "ai-reply-box err";
     replyBox.textContent = `Gemini 回應失敗：${err.message}`;
     showErrorBanner("Gemini 指揮官連線錯誤", err.message);
   } finally {
+    commanderSending = false;
     btn.disabled = false;
   }
+}
+
+// ==========================================
+// PWA In-App Refresh, Version Check & Pull-to-Refresh (No Force-Quit Needed!)
+// ==========================================
+async function checkForNewAppVersion({ notifyIfLatest = false } = {}) {
+  try {
+    const currentBuild = document.querySelector('meta[name="ql-build"]')?.getAttribute("content") || "";
+    const resp = await fetch(`./index.html?ql_chk=${Date.now()}`, { cache: "no-store" });
+    if (!resp.ok) return false;
+    const html = await resp.text();
+    const match = html.match(/<meta\s+name="ql-build"\s+content="([^"]+)"/i);
+    const remoteBuild = match ? match[1].trim() : "";
+    if (remoteBuild && currentBuild && remoteBuild !== currentBuild) {
+      $("appUpdateBanner")?.classList.add("visible");
+      showToast("發現新版 QuestLog！點擊頂部「立即套用新版」更新", "gold");
+      return true;
+    }
+    if (notifyIfLatest) showToast("目前已經係最新版本 QuestLog");
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function handleHardReloadApp() {
+  const url = new URL(window.location.href);
+  url.searchParams.set("ql_v", String(Date.now()));
+  window.location.replace(url.toString());
+}
+
+async function handleFullRefresh({ showFeedback = true } = {}) {
+  if (fullRefreshing) return;
+  fullRefreshing = true;
+  renderAll();
+  try {
+    const jobs = [
+      runTodoistSync({ notify: false, triggerAi: true }),
+      refreshLiveIntel({ force: true, notify: false }),
+      checkForNewAppVersion({ notifyIfLatest: false }),
+    ];
+    const { user } = getFirebaseStatus();
+    if (user) {
+      jobs.push(
+        loadMainStateFromCloud().then((cloud) => {
+          if (cloud?.exists && cloud.data) {
+            state = normalizeState(cloud.data);
+            persistLocalState(state);
+          }
+        })
+      );
+    }
+    await Promise.allSettled(jobs);
+    renderAll();
+    if (showFeedback) {
+      showToast("已重新整理 Todoist、即時情報同雲端存檔！");
+    }
+  } finally {
+    fullRefreshing = false;
+    renderAll();
+  }
+}
+
+function bindPullToRefresh() {
+  const indicator = $("ptrIndicator");
+  if (!indicator) return;
+  let startY = 0;
+  let pulling = false;
+  let readyToTrigger = false;
+
+  window.addEventListener(
+    "touchstart",
+    (e) => {
+      if (window.scrollY > 2 || fullRefreshing) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
+      if (e.touches.length !== 1) return;
+      startY = e.touches[0].clientY;
+      pulling = true;
+      readyToTrigger = false;
+    },
+    { passive: true }
+  );
+
+  window.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!pulling) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy < 16 || window.scrollY > 2) {
+        indicator.classList.remove("visible", "ready");
+        readyToTrigger = false;
+        return;
+      }
+      indicator.classList.add("visible");
+      if (dy >= 76) {
+        readyToTrigger = true;
+        indicator.classList.add("ready");
+        indicator.textContent = "放手立即重整 QuestLog！";
+      } else {
+        readyToTrigger = false;
+        indicator.classList.remove("ready");
+        indicator.textContent = "下拉同步最新內容...";
+      }
+    },
+    { passive: true }
+  );
+
+  const endPull = () => {
+    if (!pulling) return;
+    pulling = false;
+    indicator.classList.remove("visible", "ready");
+    if (readyToTrigger) {
+      readyToTrigger = false;
+      handleFullRefresh({ showFeedback: true });
+    }
+  };
+
+  window.addEventListener("touchend", endPull, { passive: true });
+  window.addEventListener("touchcancel", endPull, { passive: true });
 }
 
 // ==========================================
@@ -1395,6 +1755,19 @@ function handleAddCategoryRule(e) {
 // ==========================================
 // Global Event Delegation
 // ==========================================
+const GUARDED_SUBMIT_ACTIONS = new Set([
+  "complete-task",
+  "send-commander",
+  "log-quick",
+  "quick-habit",
+  "accept-bounty",
+  "buy-gear",
+  "forge-gear",
+  "pet-care",
+  "confirm-matched-tasks",
+  "quick-add-todoist",
+]);
+
 function bindEvents() {
   document.addEventListener("click", async (e) => {
     const target = e.target.closest("[data-action], [data-tab]");
@@ -1406,6 +1779,16 @@ function bindEvents() {
     }
 
     const action = target.dataset.action;
+
+    // Prevent accidental double-tap submits on iOS PWA launch or rapid duplicate taps
+    if (GUARDED_SUBMIT_ACTIONS.has(action)) {
+      const now = Date.now();
+      if (now - BOOT_TIMESTAMP < 600) return;
+      const tapKey = `${action}:${target.dataset.id || target.dataset.bountyId || target.dataset.gearId || target.dataset.habitId || target.dataset.slot || ""}`;
+      if (tapKey === lastTapActionKey && now - lastTapActionAt < 420) return;
+      lastTapActionKey = tapKey;
+      lastTapActionAt = now;
+    }
 
     if (action !== "delete-task" && uiState.confirmDeleteId) {
       uiState.confirmDeleteId = null;
@@ -1747,6 +2130,62 @@ function bindEvents() {
       state.categoryRules = state.categoryRules.filter((r) => r.id !== rid);
       await saveState();
       showToast("已移除分類規則");
+    } else if (action === "toggle-filters") {
+      uiState.filtersOpen = !uiState.filtersOpen;
+      renderAll();
+    } else if (action === "toggle-evening-focus") {
+      uiState.eveningFocus = !uiState.eveningFocus;
+      renderAll();
+      showToast(uiState.eveningFocus ? "已開啟收工極簡模式（集中最優先 2 項）" : "已返回完整任務檢視");
+    } else if (action === "full-refresh") {
+      await handleFullRefresh({ showFeedback: true });
+    } else if (action === "hard-reload-app") {
+      handleHardReloadApp();
+    } else if (action === "auth-redirect") {
+      try {
+        await toggleGoogleAuth({ preferRedirect: true });
+      } catch (err) {
+        showErrorBanner("跳轉登入失敗", err.message);
+        showToast(err.message, "err");
+      }
+    } else if (action === "select-gear-slot") {
+      uiState.activeGearSlot = target.dataset.slot || "weapon";
+      renderAll();
+    } else if (action === "buy-gear" || action === "equip-gear") {
+      const res = purchaseOrEquipGear(state, target.dataset.slot, target.dataset.gearId);
+      if (res.ok) {
+        await saveState();
+        showToast(res.message, res.action === "buy" ? "gold" : "ok");
+      } else {
+        showToast(res.message, "err");
+      }
+    } else if (action === "forge-gear") {
+      const res = forgeSlotGear(state, target.dataset.slot);
+      if (res.ok) {
+        await saveState();
+        showToast(res.message, "gold");
+      } else {
+        showToast(res.message, "err");
+      }
+    } else if (action === "pet-care") {
+      const res = careForPet(state, target.dataset.careId);
+      if (res.ok) {
+        await saveState();
+        showToast(res.message, res.leveledUp ? "gold" : "ok");
+      } else {
+        showToast(res.message, "err");
+      }
+    } else if (action === "close-match-modal") {
+      closeMatchConfirmModal();
+    } else if (action === "reopen-match-modal") {
+      if (pendingMatchedTasks.length) {
+        renderMatchConfirmModal();
+        $("matchConfirmModal")?.classList.add("open");
+      } else {
+        showToast("已結算或暫無待確認配對");
+      }
+    } else if (action === "confirm-matched-tasks") {
+      await handleConfirmMatchedTasks();
     }
   });
 
@@ -1760,6 +2199,12 @@ function bindEvents() {
   document.addEventListener("change", async (e) => {
     if (e.target && e.target.id === "manualZoneSelect") {
       await handleSelectManualZone(e.target.value);
+    } else if (e.target && e.target.classList?.contains("match-item-check")) {
+      const idx = Number(e.target.dataset.matchIdx);
+      if (!Number.isNaN(idx) && pendingMatchedTasks[idx]) {
+        pendingMatchedTasks[idx].checked = e.target.checked;
+        renderMatchConfirmModal();
+      }
     }
   });
 
@@ -1769,10 +2214,15 @@ function bindEvents() {
     if (e.target === $("categoryModal")) closeCategoryModal();
   });
 
+  $("matchConfirmModal")?.addEventListener("click", (e) => {
+    if (e.target === $("matchConfirmModal")) closeMatchConfirmModal();
+  });
+
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       refreshLiveIntel({ force: false, notify: false });
       checkScheduledAiOverview();
+      checkForNewAppVersion({ notifyIfLatest: false });
     }
   });
 
@@ -1791,6 +2241,7 @@ function bindEvents() {
 
 function mountStaticChromeIcons() {
   $("brandMark").innerHTML = `<img src="./assets/icons/apple-touch-icon-180.png" alt="QuestLog 8-bit icon" />`;
+  $("topRefreshBtn").innerHTML = icon("refresh");
   $("errorBannerIcon").innerHTML = icon("alert");
   $("aiScheduleIcon").innerHTML = icon("bot");
   $("searchIconSlot").innerHTML = icon("search");
@@ -1800,6 +2251,7 @@ function mountStaticChromeIcons() {
   $("geminiSendBtn").innerHTML = `${icon("send")}<span>發送給指揮官</span>`;
   $("dayOneBtn").innerHTML = `${icon("journal")}<span>一鍵送去 Day One</span>`;
   $("modalCloseBtn").innerHTML = icon("x");
+  $("matchModalCloseBtn").innerHTML = icon("x");
 
   $("tabIconToday").innerHTML = icon("sword");
   $("tabIconStats").innerHTML = icon("shield");
@@ -1819,6 +2271,7 @@ function mountStaticChromeIcons() {
 async function bootstrap() {
   mountStaticChromeIcons();
   bindEvents();
+  bindPullToRefresh();
 
   subscribeDiagnostics(({ entries, health }) => {
     renderDiagnosticsPanel({
@@ -1865,8 +2318,9 @@ async function bootstrap() {
   });
   renderAll();
 
-  // Load HK Weather + Manchester United live fixtures in background immediately
+  // Load HK Weather + Manchester United live fixtures & check GitHub Pages version in background
   refreshLiveIntel({ force: false, notify: false });
+  checkForNewAppVersion({ notifyIfLatest: false });
 
   try {
     await initFirebaseFlow();

@@ -8,7 +8,9 @@ import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/fireb
 import {
   getAuth,
   GoogleAuthProvider,
+  getRedirectResult,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   onAuthStateChanged,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -19,6 +21,16 @@ let db = null;
 let auth = null;
 let currentUser = null;
 let unsubscribeAuth = null;
+
+export function isIOSStandalonePWA() {
+  if (typeof window === "undefined") return false;
+  const ua = window.navigator?.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const standalone =
+    window.navigator?.standalone === true ||
+    window.matchMedia?.("(display-mode: standalone)").matches === true;
+  return isIOS && standalone;
+}
 
 /**
  * Tolerantly parses Firebase config even if pasted as `const firebaseConfig = { apiKey: "..." };`
@@ -75,9 +87,28 @@ export async function initFirebaseService(rawConfig, onUserChange) {
       source: "Firebase · Init",
       ok: true,
       ms,
-      summary: `已連接專案 ${fbCfg.projectId}`,
+      summary: `已連接專案 ${fbCfg.projectId}${isIOSStandalonePWA() ? " (iOS PWA)" : ""}`,
     });
     setServiceHealth("firebase", "warn", `已初始化 (${fbCfg.projectId}) · 等待登入`);
+
+    // Consume pending redirect auth result (for iPhone Home Screen PWA login)
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          recordDiag({
+            source: "Firebase · Redirect Auth",
+            ok: true,
+            summary: `跳轉登入完成 (${res.user.email || res.user.uid.slice(0, 8)})`,
+          });
+        }
+      })
+      .catch((err) => {
+        recordDiag({
+          source: "Firebase · Redirect Auth",
+          ok: false,
+          summary: `${err.code || "redirect_err"}: ${err.message}`,
+        });
+      });
 
     if (unsubscribeAuth) unsubscribeAuth();
     unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
@@ -103,7 +134,7 @@ export async function initFirebaseService(rawConfig, onUserChange) {
   }
 }
 
-export async function toggleGoogleAuth() {
+export async function toggleGoogleAuth({ preferRedirect = false } = {}) {
   if (!auth) {
     throw new Error("請先喺「系統設定」貼入 Firebase Config。");
   }
@@ -119,8 +150,22 @@ export async function toggleGoogleAuth() {
     return { signedIn: false };
   }
 
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+
+  // On iPhone Home Screen Standalone PWA, redirect login avoids blocked popups cleanly
+  if (preferRedirect || isIOSStandalonePWA()) {
+    recordDiag({
+      source: "Firebase · Auth",
+      ok: true,
+      summary: "偵測到 iOS 主畫面 PWA / 跳轉模式，正在跳轉 Google 登入...",
+    });
+    await signInWithRedirect(auth, provider);
+    return { redirecting: true };
+  }
+
   try {
-    const res = await signInWithPopup(auth, new GoogleAuthProvider());
+    const res = await signInWithPopup(auth, provider);
     recordDiag({
       source: "Firebase · Auth",
       ok: true,
@@ -129,6 +174,20 @@ export async function toggleGoogleAuth() {
     });
     return { signedIn: true, user: res.user };
   } catch (err) {
+    const fallbackCodes = new Set([
+      "auth/popup-blocked",
+      "auth/operation-not-supported-in-this-environment",
+      "auth/web-storage-unsupported",
+    ]);
+    if (fallbackCodes.has(err.code)) {
+      recordDiag({
+        source: "Firebase · Auth",
+        ok: true,
+        summary: `彈窗登入被攔截 (${err.code})，自動改用跳轉登入...`,
+      });
+      await signInWithRedirect(auth, provider);
+      return { redirecting: true };
+    }
     const ms = Math.round(performance.now() - t0);
     const msg = `${err.code || "auth_error"}: ${err.message}`;
     recordDiag({

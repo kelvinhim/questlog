@@ -7,7 +7,7 @@
 import { computeStatStatus } from "../domain/state.js";
 import { computeSubstatDisplay, SUBSTAT_DEFS } from "../domain/substats.js";
 import { HK_ZONES } from "../services/fieldExplorer.js";
-import { escapeHtml } from "../utils/date.js";
+import { escapeHtml, getRecentHKDates } from "../utils/date.js";
 import { icon } from "./icons.js";
 
 const QUICK_HABITS = [
@@ -61,14 +61,100 @@ export function getQuickHabitById(id) {
   return QUICK_HABITS.find((h) => h.id === id) || null;
 }
 
+function buildHeatmapData(logs = [], days = 14) {
+  const calendar = getRecentHKDates(days);
+  const byDate = new Map();
+
+  for (const log of logs) {
+    let dStr = log.dateStr || "";
+    if (!dStr && typeof log.time === "string") {
+      const m = log.time.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+      if (m) dStr = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+    }
+    if (!dStr) continue;
+    if (!byDate.has(dStr)) {
+      byDate.set(dStr, { count: 0, xp: 0, stats: {} });
+    }
+    const entry = byDate.get(dStr);
+    entry.count += 1;
+    entry.xp += Number(log.xp) || 0;
+    if (log.stat) entry.stats[log.stat] = (entry.stats[log.stat] || 0) + 1;
+  }
+
+  const cells = calendar.map((day) => {
+    const info = byDate.get(day.dateStr) || { count: 0, xp: 0, stats: {} };
+    let level = 0;
+    if (info.count >= 5 || info.xp >= 120) level = 4;
+    else if (info.count >= 3 || info.xp >= 70) level = 3;
+    else if (info.count >= 2 || info.xp >= 35) level = 2;
+    else if (info.count >= 1) level = 1;
+
+    let topStat = null;
+    let topStatCount = 0;
+    for (const [k, v] of Object.entries(info.stats)) {
+      if (v > topStatCount) {
+        topStat = k;
+        topStatCount = v;
+      }
+    }
+    return { ...day, ...info, level, topStat };
+  });
+
+  // Compute consecutive active streak ending today (or yesterday if today hasn't started yet)
+  let streak = 0;
+  for (let i = cells.length - 1; i >= 0; i -= 1) {
+    if (cells[i].count > 0) {
+      streak += 1;
+    } else if (i === cells.length - 1) {
+      continue;
+    } else {
+      break;
+    }
+  }
+
+  const activeDays = cells.filter((c) => c.count > 0).length;
+  return { cells, streak, activeDays };
+}
+
 export function renderStatsPage({
   statsListEl,
   substatsListEl,
   quickHabitsEl,
+  activityHeatmapEl,
+  activityStreakEl,
   exploredZonesEl,
   exploredZonesCountEl,
   state,
 }) {
+  if (activityHeatmapEl) {
+    const { cells, streak, activeDays } = buildHeatmapData(state.logs || [], 14);
+    if (activityStreakEl) {
+      activityStreakEl.textContent = `連續活躍 ${streak} 日 · 近 14 日活躍 ${activeDays}/14`;
+    }
+    activityHeatmapEl.innerHTML = `
+      <div class="heatmap-grid">
+        ${cells
+          .map(
+            (c) => `
+          <div class="heatmap-cell lv-${c.level} ${c.isToday ? "is-today" : ""}" title="${escapeHtml(`${c.dateStr} (週${c.weekdayShort}) · ${c.count} 次行動 · +${c.xp} XP${c.topStat ? ` · 主力 ${c.topStat}` : ""}`)}">
+            <span class="heatmap-wk">${c.weekdayShort}</span>
+            <span class="heatmap-box">${c.count > 0 ? c.count : ""}</span>
+            <span class="heatmap-day">${c.dayNum}</span>
+          </div>`
+          )
+          .join("")}
+      </div>
+      <div class="heatmap-legend">
+        <span>低</span>
+        <span class="legend-sq lv-0"></span>
+        <span class="legend-sq lv-1"></span>
+        <span class="legend-sq lv-2"></span>
+        <span class="legend-sq lv-3"></span>
+        <span class="legend-sq lv-4"></span>
+        <span>高活躍</span>
+      </div>`;
+  }
+
   if (statsListEl) {
     statsListEl.innerHTML = Object.entries(state.stats)
       .map(([key, stat]) => {

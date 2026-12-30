@@ -176,7 +176,7 @@ export function organizeQuests({
 /**
  * Extracts interactive personal filter tags (dynamic collections, projects & custom Todoist labels) with live counts.
  */
-export function extractFilterTags(quests = []) {
+export function extractFilterTags(quests = [], activeSubtab = "today") {
   const counts = new Map();
   const bump = (key) => {
     if (!key || /^inbox$/i.test(key)) return;
@@ -184,11 +184,14 @@ export function extractFilterTags(quests = []) {
   };
 
   for (const q of quests) {
-    if (q._collection?.name) bump(q._collection.name);
-    else if (q._projectName) bump(q._projectName);
-    for (const lbl of q.labels || []) {
-      if (!["STR", "INT", "VIT", "CHA", "main", "daily"].includes(lbl)) {
-        bump(`#${lbl}`);
+    if (activeSubtab === "collections") {
+      if (q._collection?.name) bump(q._collection.name);
+    } else {
+      if (q._projectName) bump(q._projectName);
+      for (const lbl of q.labels || []) {
+        if (!["STR", "INT", "VIT", "CHA", "main", "daily", "bounty"].includes(lbl)) {
+          bump(`#${lbl}`);
+        }
       }
     }
   }
@@ -234,22 +237,15 @@ export function filterQuests(quests, { query = "", stat = "ALL", questType = "AL
 
 export function buildTodayGroups(quests) {
   const mains = [];
-  const others = [];
+  const dailies = [];
+  const fieldAndMicro = [];
+  const sides = [];
+
   for (const q of quests) {
     if (q._rpg.questType === "main") mains.push(q);
-    else others.push(q);
-  }
-
-  const arcMap = new Map();
-  const standalone = [];
-  for (const q of others) {
-    const line = q._rpg.questLine;
-    if (line) {
-      if (!arcMap.has(line)) arcMap.set(line, []);
-      arcMap.get(line).push(q);
-    } else {
-      standalone.push(q);
-    }
+    else if (q._rpg.questType === "daily") dailies.push(q);
+    else if (q._rpg.isMicro || q._rpg.isFieldQuest) fieldAndMicro.push(q);
+    else sides.push(q);
   }
 
   const groups = [];
@@ -257,7 +253,7 @@ export function buildTodayGroups(quests) {
     groups.push({
       id: "today-main",
       title: "主線任務 · Main Quests",
-      subtitle: "高優先級核心推進",
+      subtitle: "今日最值得優先搞掂嘅核心項目",
       icon: "compass",
       variant: "main",
       defaultOpen: true,
@@ -266,33 +262,42 @@ export function buildTodayGroups(quests) {
     });
   }
 
-  for (const [arcName, items] of arcMap.entries()) {
-    if (items.length >= 2) {
-      groups.push({
-        id: `today-arc-${arcName}`,
-        title: `任務鏈 · ${arcName}`,
-        subtitle: `${items.length} 個關聯委託`,
-        icon: "layers",
-        variant: "arc",
-        defaultOpen: true,
-        collapseLimit: 5,
-        items,
-      });
-    } else {
-      standalone.push(...items);
-    }
+  if (dailies.length) {
+    groups.push({
+      id: "today-daily",
+      title: "日常習慣 · Daily Routine",
+      subtitle: "維持體力、內務與屬性保鮮期",
+      icon: "repeat",
+      variant: "arc",
+      defaultOpen: true,
+      collapseLimit: 5,
+      items: dailies,
+    });
   }
 
-  if (standalone.length) {
+  if (sides.length) {
     groups.push({
       id: "today-side",
-      title: "日常委託與支線",
-      subtitle: "按晚間體力靈活完成",
+      title: "支線委託 · Side Quests",
+      subtitle: "視乎今晚體力順手推進",
       icon: "flag",
       variant: "side",
       defaultOpen: true,
-      collapseLimit: 6,
-      items: standalone,
+      collapseLimit: 5,
+      items: sides,
+    });
+  }
+
+  if (fieldAndMicro.length) {
+    groups.push({
+      id: "today-micro",
+      title: "微委託與探索 · Micro & Field",
+      subtitle: "3–15 分鐘零阻力小任務／現場探索",
+      icon: "sparkles",
+      variant: "side",
+      defaultOpen: true,
+      collapseLimit: 5,
+      items: fieldAndMicro,
     });
   }
 
@@ -349,28 +354,33 @@ export function buildUpcomingGroups(quests) {
   return groups;
 }
 
+const ACTIONABLE_CAT_RE = /超市|採購|家居|內務|work|home|shopping|reminder|待辦/i;
+
 export function buildCollectionGroups(quests) {
   const map = new Map();
   for (const q of quests) {
     const cat = q._collection || { name: "未分類清單", icon: "layers" };
     if (!map.has(cat.name)) {
+      const isActionable = ACTIONABLE_CAT_RE.test(cat.name);
       map.set(cat.name, {
         id: `col-${cat.name}`,
         title: cat.name,
         icon: cat.icon || "folder",
+        isActionable,
         items: [],
       });
     }
     map.get(cat.name).items.push(q);
   }
 
+  // Sort actionable life lists (Shopping / Home / Work) first, then Media / Reading / Ideas
   return Array.from(map.values())
-    .sort((a, b) => b.items.length - a.items.length)
+    .sort((a, b) => Number(b.isActionable) - Number(a.isActionable) || b.items.length - a.items.length)
     .map((g, idx) => ({
       ...g,
-      subtitle: `${g.items.length} 項目`,
-      variant: "arc",
-      defaultOpen: idx < 2,
+      subtitle: `${g.isActionable ? "隨時可做清單" : "收藏／興趣清單"} · ${g.items.length} 項`,
+      variant: g.isActionable ? "side" : "arc",
+      defaultOpen: idx === 0,
       collapseLimit: 5,
     }));
 }

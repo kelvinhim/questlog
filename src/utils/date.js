@@ -106,6 +106,28 @@ export function daysSinceIsoHK(isoString) {
   return Math.max(0, diff ?? 0);
 }
 
+/** Returns an ordered array of the past N HK calendar dates (oldest -> today) */
+export function getRecentHKDates(days = 14, baseDate = new Date()) {
+  const out = [];
+  const todayStr = getHKDateStr(baseDate);
+  const [y, m, d] = todayStr.split("-").map(Number);
+  const baseUtc = Date.UTC(y, m - 1, d);
+  const wkNames = ["日", "一", "二", "三", "四", "五", "六"];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const dt = new Date(baseUtc - i * 86400000);
+    const yyyy = dt.getUTCFullYear();
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(dt.getUTCDate()).padStart(2, "0");
+    out.push({
+      dateStr: `${yyyy}-${mm}-${dd}`,
+      dayNum: dt.getUTCDate(),
+      weekdayShort: wkNames[dt.getUTCDay()],
+      isToday: i === 0,
+    });
+  }
+  return out;
+}
+
 /** Formats relative due label in Cantonese */
 export function formatRelativeDue(dueDateStr, todayStr = getHKDateStr()) {
   if (!dueDateStr) return "無期限";

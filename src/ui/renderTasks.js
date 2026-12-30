@@ -178,9 +178,9 @@ function renderGroupSection(group, uiState, cardOptions = {}) {
   `;
 }
 
-export function renderTagFilterBar(container, allQuests, activeTag) {
+export function renderTagFilterBar(container, allQuests, activeTag, activeSubtab = "today") {
   if (!container) return;
-  const tags = extractFilterTags(allQuests);
+  const tags = extractFilterTags(allQuests, activeSubtab);
   if (!tags.length) {
     container.style.display = "none";
     container.innerHTML = "";
@@ -239,7 +239,7 @@ export function renderQuestBoard({
   const tagPool = uiState.activeSubtab === "overdue"
     ? [...buckets.overdue, ...buckets.stale]
     : (buckets[uiState.activeSubtab] || organized.all);
-  renderTagFilterBar(tagFilterEl, tagPool, uiState.tagFilter);
+  renderTagFilterBar(tagFilterEl, tagPool, uiState.tagFilter, uiState.activeSubtab);
 
   if (todoistStatus === "loading") {
     boardEl.innerHTML = `
@@ -331,13 +331,28 @@ export function renderQuestBoard({
 
   let extraToolbar = "";
   if (uiState.activeSubtab === "collections") {
+    const catTags = extractFilterTags(buckets.collections, "collections");
+    const quickPills = catTags
+      .map(
+        (t) =>
+          `<button type="button" class="filter-chip ${uiState.tagFilter === t.name ? "active" : ""}" data-action="filter-tag" data-tag="${escapeHtml(t.name)}">${escapeHtml(t.name)} (${t.count})</button>`
+      )
+      .join("");
     extraToolbar = `
       <div class="collections-toolbar">
-        <span class="collections-hint">點擊上方標籤即可快速篩選（影劇、書單、超市、家居、寫作等）</span>
+        <span class="collections-hint">先排「隨時可做清單（超市／家居）」，後排「影劇／閱讀／靈感」</span>
         <button type="button" class="btn btn-secondary btn-sm" data-action="open-category-modal">
           ${icon("sliders")}自訂分類
         </button>
-      </div>`;
+      </div>
+      ${
+        catTags.length
+          ? `<div class="chip-scroll" style="margin-bottom:10px;">
+              <button type="button" class="filter-chip ${uiState.tagFilter === "ALL" ? "active" : ""}" data-action="filter-tag" data-tag="ALL">全部分類 (${buckets.collections.length})</button>
+              ${quickPills}
+            </div>`
+          : ""
+      }`;
   } else if (isDemo && uiState.activeSubtab === "today") {
     extraToolbar = `
       <div class="collections-toolbar">
@@ -354,7 +369,7 @@ export function renderQuestBoard({
     const emptyMsg = hasFilter
       ? "沒有符合目前篩選條件的任務。"
       : uiState.activeSubtab === "today"
-        ? "今日作戰任務暫無待辦！可以喺下方「公會委託板」揀 1–2 張懸賞，或者安心休整。"
+        ? "今日作戰任務暫無待辦！可以喺下方「公會委託板」揀 1–2 張微委託，或者安心休整。"
         : uiState.activeSubtab === "upcoming"
           ? "未來暫無已排期任務。"
           : "目前未有彈性分類項目。";
@@ -371,14 +386,29 @@ export function renderQuestBoard({
 
   let html = extraToolbar;
   if (uiState.activeSubtab === "today") {
-    const groups = buildTodayGroups(filtered);
-    html += groups.map((g) => renderGroupSection(g, uiState)).join("");
+    if (uiState.eveningFocus && filtered.length > 2) {
+      const topTwo = filtered.slice(0, 2);
+      const hiddenCount = filtered.length - 2;
+      html += `
+        <div class="evening-focus-banner">
+          <span>${icon("moon")}收工極簡模式：集中搞掂最優先 2 項（已暫隱其餘 ${hiddenCount} 項）</span>
+          <button type="button" class="btn-micro" data-action="toggle-evening-focus">顯示全部</button>
+        </div>
+        <div class="quest-list">${topTwo.map((q) => renderQuestCard(q, uiState)).join("")}</div>`;
+    } else {
+      const groups = buildTodayGroups(filtered);
+      html += groups.map((g) => renderGroupSection(g, uiState)).join("");
+    }
   } else if (uiState.activeSubtab === "upcoming") {
     const groups = buildUpcomingGroups(filtered);
     html += groups.map((g) => renderGroupSection(g, uiState)).join("");
   } else if (uiState.activeSubtab === "collections") {
     const groups = buildCollectionGroups(filtered);
-    html += groups.map((g) => renderGroupSection(g, uiState)).join("");
+    // If a specific category chip is selected, auto-open that category group
+    const adjustedGroups = uiState.tagFilter !== "ALL"
+      ? groups.map((g) => ({ ...g, defaultOpen: true }))
+      : groups;
+    html += adjustedGroups.map((g) => renderGroupSection(g, uiState)).join("");
   }
 
   boardEl.innerHTML = html;

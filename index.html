@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="ql-build" content="20261230-v6" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
-  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、動態副屬性、輕量 AI 評級與自然日 Day One 總結。" />
+  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、裝備討伐戰、像素戰寵、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,6 +21,7 @@
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="ptrIndicator" class="ptr-indicator" aria-hidden="true">下拉同步最新內容...</div>
 
   <main class="app-shell">
     <!-- Top 8-Bit Bar -->
@@ -32,10 +34,17 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="topRefreshBtn" type="button" class="btn-pill" data-action="full-refresh" title="重新整理並同步最新內容與新版介面" aria-label="重新整理"></button>
         <span id="syncBadge" class="status-chip"><span class="status-dot"></span><span>本機模式</span></span>
         <button id="authBtn" type="button" class="btn-pill" data-action="auth-toggle">登入</button>
       </div>
     </header>
+
+    <!-- New GitHub Pages Version Update Banner (zero force-quit needed!) -->
+    <section id="appUpdateBanner" class="app-update-banner" role="status">
+      <span>發現新版 QuestLog 已上線！唔使 Quit App 直接更新：</span>
+      <button type="button" class="btn btn-gold btn-sm" data-action="hard-reload-app">立即套用新版</button>
+    </section>
 
     <!-- Top Live Tactical Intel Bar: HK Date / Weekday / Public Holidays / Weather / MUFC -->
     <section id="topIntelBar" aria-label="香港日曆、天氣與曼聯情報"></section>
@@ -79,6 +88,8 @@
           <span id="shieldModeTag" class="shield-tag" style="display:none;"></span>
         </div>
         <div class="board-actions">
+          <button id="eveningFocusBtn" type="button" class="btn btn-secondary btn-sm" data-action="toggle-evening-focus" title="收工極簡模式：只看今日最優先 2 項">極簡</button>
+          <button id="filterToggleBtn" type="button" class="btn btn-secondary btn-sm" data-action="toggle-filters" aria-expanded="false">篩選</button>
           <button id="aiReviewBtn" type="button" class="btn btn-secondary btn-sm" data-action="ai-review-tasks">AI 評級</button>
           <button id="syncTodoistBtn" type="button" class="btn btn-secondary btn-sm" data-action="sync-todoist">同步</button>
         </div>
@@ -86,7 +97,8 @@
 
       <div id="questSubtabs" class="subtabs" role="tablist" aria-label="任務分層"></div>
 
-      <div class="filter-bar">
+      <!-- Collapsible Filter & Search Drawer (collapsed by default so Today Quests appear immediately!) -->
+      <div id="filterDrawer" class="filter-bar filter-drawer-hidden">
         <div class="search-wrap">
           <span id="searchIconSlot"></span>
           <input id="questSearch" type="text" class="search-input" placeholder="搜尋任務、專案、任務鏈、分類或標籤..." autocomplete="off" />
@@ -117,9 +129,9 @@
       <section class="panel" style="margin-top:16px;" aria-label="AI 戰術指揮官">
         <div class="panel-head">
           <h3 class="panel-title"><span id="commanderTitleIcon"></span>GEMINI 指揮官終端</h3>
-          <span class="field-hint">支援 Fantastical / Todoist / 學習新記憶</span>
+          <span class="field-hint">語音自動比對已完成任務＋確認結算</span>
         </div>
-        <textarea id="aiInput" placeholder="直接用 Typeless 語音講今日做咗咩、身體狀態、新習慣，或者想約人食飯加落 Fantastical..."></textarea>
+        <textarea id="aiInput" placeholder="直接用 Typeless 語音講你啱啱做完啲咩（指揮官會自動搵出吻合嘅待辦任務彈出確認結算！），或者新增待辦／加入 Fantastical..."></textarea>
         <div class="btn-row" style="margin-top:10px;">
           <button id="geminiSendBtn" type="button" class="btn btn-primary" data-action="send-commander">發送給指揮官</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="log-quick">只記日誌</button>
@@ -129,8 +141,20 @@
       </section>
     </section>
 
-    <!-- PAGE 2: CHARACTER STATS & DYNAMIC SUB-ATTRIBUTES -->
-    <section id="page-stats" class="page" aria-label="角色屬性">
+    <!-- PAGE 2: CHARACTER RPG WORLD, STREAK HEATMAP, STATS & SUB-ATTRIBUTES -->
+    <section id="page-stats" class="page" aria-label="角色屬性與冒險裝備">
+      <!-- In-App RPG Adventure World: Boss Raid + Pixel Pet + Equipment Table & Forge -->
+      <div id="rpgWorldSlot"></div>
+
+      <!-- 14-Day Pixel Activity Streak Heatmap -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">14 日像素活躍熱力圖（STREAK）</h2>
+          <span id="activityStreakLabel" class="field-hint">連續活躍 0 日</span>
+        </div>
+        <div id="activityHeatmap"></div>
+      </section>
+
       <section class="panel">
         <div class="panel-head">
           <h2 class="panel-title">四大主屬性與保鮮期衰減</h2>
@@ -352,13 +376,19 @@
         <div id="diagList"></div>
       </section>
 
-      <!-- Google Account -->
+      <!-- Google Account & PWA App Refresh -->
       <section class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">GOOGLE 帳號與雲端同步</h2>
+          <h2 class="panel-title">GOOGLE 帳號、iOS PWA 登入與更新</h2>
         </div>
         <div id="accountInfo" style="font-size:13px; color:var(--text-secondary); margin-bottom:10px;"></div>
-        <button id="settingsAuthBtn" type="button" class="btn btn-secondary" data-action="auth-toggle">使用 Google 帳號登入</button>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button id="settingsAuthBtn" type="button" class="btn btn-secondary" data-action="auth-toggle">使用 Google 帳號登入</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="auth-redirect" title="iPhone 主畫面彈窗被擋時改用跳轉登入">跳轉登入 (iOS)</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" style="width:100%;" data-action="hard-reload-app">
+          強制檢查並重新載入新版 QuestLog（免 Quit App）
+        </button>
       </section>
 
       <!-- Encrypted Cloud Vault -->
@@ -513,6 +543,25 @@
         </div>
         <button type="submit" class="btn btn-primary">新增分類規則</button>
       </form>
+    </div>
+  </div>
+
+  <!-- Commander AI Auto-Match Quest Clear Confirmation Modal -->
+  <div id="matchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="matchModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="matchModalTitle" class="modal-title">戰果識別確認 · QUEST CLEAR</h3>
+        <button id="matchModalCloseBtn" type="button" class="btn-micro" data-action="close-match-modal" aria-label="關閉"></button>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 10px;">
+        Gemini 指揮官根據你剛才嘅語音／匯報，識別到以下待辦委託已經完成。請勾選確認，一鍵同步關閉 Todoist 並領取獎勵同攻擊魔物！
+      </p>
+      <div id="matchSummaryBar" class="match-summary-bar"></div>
+      <div id="matchConfirmList" style="margin-bottom:12px;"></div>
+      <div class="btn-row">
+        <button id="matchConfirmSubmitBtn" type="button" class="btn btn-gold" data-action="confirm-matched-tasks">確認結算並領取獎勵</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="close-match-modal">暫不完成</button>
+      </div>
     </div>
   </div>
 

@@ -447,10 +447,16 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
 export async function sendCommanderMessage(inputText, { config, tasks, state, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
   const intelBlock = buildLiveIntelContext(liveIntel);
-  const taskSummary = tasks
-    .slice(0, 20)
-    .map((t) => `[${t._rpg?.rank || "C"}/${t._rpg?.stat || "INT"}] ${t.content}${t._dueDate ? ` (${t._dueDate})` : ""}`)
-    .join("；");
+
+  // Include active task IDs so Gemini can recognize spoken updates matching pending tasks
+  const activeTasks = (tasks || []).slice(0, 45);
+  const validIds = new Set(activeTasks.map((t) => String(t.id)));
+  const taskSummary = activeTasks
+    .map(
+      (t) =>
+        `- ID:${t.id} | [${t._bucket || "task"}/${t._rpg?.stat || "INT"}] ${t.content}${t._projectName ? ` (${t._projectName})` : ""}${t._dueDate ? ` · ${t._dueDate}` : ""}`
+    )
+    .join("\n");
 
   const prompt = [
     "你係用戶嘅個人 8-Bit RPG 生活指揮官（用自然香港廣東話、精簡直接、熟悉用戶作息同偏好）。",
@@ -458,31 +464,47 @@ export async function sendCommanderMessage(inputText, { config, tasks, state, li
     `角色狀態：LVL ${state.level}，今日剩餘行動力 ${state.stamina}/${state.maxStamina}。`,
     `\n${intelBlock}`,
     `\n${memoryBlock}`,
-    `\n目前個人任務：${taskSummary || "暫無"}`,
-    `用戶剛才講：「${inputText}」`,
+    `\n=== 目前待辦個人任務清單（含 ID） ===\n${taskSummary || "（暫無）"}`,
+    `\n用戶剛才講：「${inputText}」`,
     "回覆指引：",
     "1. 結合即時香港日曆／假期／天氣／曼聯賽程同你對用戶嘅認識，簡短有力回應（3–5 句內）。",
-    "2. 如用戶提到明確日期/時間要加行程，另起一行輸出：[FANTASTICAL:自然語言日程描述]",
-    "3. 如用戶明確想新增個人待辦任務去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
-    "4. 如用戶透露咗值得長期記住嘅新習慣、身體狀況、作息變化或個人偏好，另起一行輸出：[MEMORY_NOTE:25字內精簡記憶條目]",
+    "2. **自動識別已完成任務**：如果用戶語音／文字講咗佢「已經做完／搞掂／買咗／覆咗／去完」某件事，而且同上方待辦清單入面任何一項或多項吻合，每吻合一項就另起一行輸出：[MATCH_DONE:該任務的ID|10字內識別理由]。只可以填上方清單真實存在嘅 ID；唔確定或用戶只係話「遲啲做」就唔好輸出。",
+    "3. 如用戶提到明確日期/時間要加行程，另起一行輸出：[FANTASTICAL:自然語言日程描述]",
+    "4. 如用戶想新增個人待辦任務去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
+    "5. 如用戶透露咗值得長期記住嘅新習慣、身體狀況、作息變化或個人偏好，另起一行輸出：[MEMORY_NOTE:25字內精簡記憶條目]",
   ].join("\n");
 
   const res = await callGenerateContent(
     {
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.45 },
+      generationConfig: { temperature: 0.35 },
     },
     config,
     "Commander"
   );
 
+  const matchedDone = [];
+  const seenMatchIds = new Set();
+  const matchRegex = /\[MATCH_DONE:([^|\]]+)(?:\|([^\]]+))?\]/g;
+  let m;
+  while ((m = matchRegex.exec(res.text)) !== null) {
+    const rawId = String(m[1] || "").trim();
+    const reason = String(m[2] || "根據你剛才嘅匯報識別").trim().slice(0, 40);
+    if (rawId && validIds.has(rawId) && !seenMatchIds.has(rawId)) {
+      seenMatchIds.add(rawId);
+      matchedDone.push({ id: rawId, reason });
+    }
+  }
+
   const fantasticalMatch = res.text.match(/\[FANTASTICAL:(.+?)\]/);
   const todoistAddMatch = res.text.match(/\[TODOIST_ADD:(.+?)\]/);
   const memoryNoteMatch = res.text.match(/\[MEMORY_NOTE:(.+?)\]/);
   const cleanReply = res.text
+    .replace(/\[MATCH_DONE:[^\]]+\]/g, "")
     .replace(/\[FANTASTICAL:.+?\]/g, "")
     .replace(/\[TODOIST_ADD:.+?\]/g, "")
     .replace(/\[MEMORY_NOTE:.+?\]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 
   recordDiag({
@@ -490,11 +512,12 @@ export async function sendCommanderMessage(inputText, { config, tasks, state, li
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `回應完成 (${res.model})`,
+    summary: `回應完成 (${res.model}${matchedDone.length ? ` · 識別 ${matchedDone.length} 項完成任務` : ""})`,
   });
 
   return {
     reply: cleanReply,
+    matchedDone,
     fantastical: fantasticalMatch ? fantasticalMatch[1].trim() : null,
     todoistAdd: todoistAddMatch ? todoistAddMatch[1].trim() : null,
     memoryNote: memoryNoteMatch ? memoryNoteMatch[1].trim() : null,
