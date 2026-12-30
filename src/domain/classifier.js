@@ -58,6 +58,17 @@ function resolveCollectionCategory(task, categoryRules) {
   return { name: "未分類清單", icon: "layers", source: "default" };
 }
 
+const WORK_LABEL_RE = /^(work|工作|gmail|feishu|飛書|office|公司|client|客戶)$/i;
+const WORK_PROJECT_RE = /工作跟進|工作專區|work\s*follow|^work$/i;
+
+export function isWorkQuest(quest) {
+  const labels = quest.labels || [];
+  if (labels.some((l) => WORK_LABEL_RE.test(String(l).trim()))) return true;
+  if (WORK_PROJECT_RE.test(String(quest._projectName || "").trim())) return true;
+  if (WORK_PROJECT_RE.test(String(quest._sectionName || "").trim())) return true;
+  return false;
+}
+
 export function organizeQuests({
   rawTasks = [],
   projectsMap = {},
@@ -104,6 +115,7 @@ export function organizeQuests({
 
     const rpg = resolveTaskRPG(draft, aiTaskCache);
     draft._rpg = rpg;
+    draft._isWork = isWorkQuest(draft);
     draft._subtasks = rawSubs.map((child) => enrichSingle(child, true));
     return draft;
   };
@@ -112,6 +124,7 @@ export function organizeQuests({
 
   const buckets = {
     today: [],
+    work: [],
     upcoming: [],
     collections: [],
     overdue: [],
@@ -119,6 +132,13 @@ export function organizeQuests({
   };
 
   for (const quest of enriched) {
+    // Route all personal #work / 工作跟進 tasks into the dedicated separate Work Zone!
+    if (quest._isWork) {
+      quest._bucket = "work";
+      buckets.work.push(quest);
+      continue;
+    }
+
     const labelsLower = (quest.labels || []).map((l) => String(l).toLowerCase());
     const hasTodayTag = labelsLower.some((l) => l === "today" || l === "今日" || l === "now");
     const isUrgentP1 = Number(quest.priority) === 4;
@@ -157,6 +177,16 @@ export function organizeQuests({
   buckets.today.sort((a, b) => {
     const typeScore = (q) => (q._rpg.questType === "main" ? 3 : q._rpg.questType === "daily" ? 2 : 1);
     return typeScore(b) - typeScore(a) || sortByImportance(a, b);
+  });
+
+  buckets.work.sort((a, b) => {
+    const dueRank = (q) => {
+      if (q._diffDays !== null && q._diffDays < 0) return 0;
+      if (q._diffDays === 0) return 1;
+      if (q._diffDays !== null && q._diffDays > 0) return 2;
+      return 3;
+    };
+    return dueRank(a) - dueRank(b) || (a._diffDays ?? 999) - (b._diffDays ?? 999) || sortByImportance(a, b);
   });
 
   buckets.upcoming.sort(
@@ -383,4 +413,80 @@ export function buildCollectionGroups(quests) {
       defaultOpen: idx === 0,
       collapseLimit: 5,
     }));
+}
+
+export function buildWorkGroups(quests) {
+  const urgent = [];
+  const gmail = [];
+  const feishu = [];
+  const general = [];
+
+  for (const q of quests) {
+    const labelsLower = (q.labels || []).map((l) => String(l).toLowerCase());
+    const isUrgent =
+      (q._diffDays !== null && q._diffDays <= 0) || Number(q.priority) >= 3;
+    const isGmail = labelsLower.includes("gmail") || /\[gmail:/i.test(q.description || "");
+    const isFeishu = labelsLower.includes("feishu") || labelsLower.includes("飛書");
+
+    if (isUrgent && !isGmail) {
+      urgent.push(q);
+    } else if (isGmail) {
+      gmail.push(q);
+    } else if (isFeishu) {
+      feishu.push(q);
+    } else {
+      general.push(q);
+    }
+  }
+
+  const groups = [];
+  if (urgent.length) {
+    groups.push({
+      id: "work-urgent",
+      title: "今日／急辦工作 · Work Priority",
+      subtitle: "今日到期或高優先級工作項目（#work）",
+      icon: "briefcase",
+      variant: "main",
+      defaultOpen: true,
+      collapseLimit: 6,
+      items: urgent,
+    });
+  }
+  if (gmail.length) {
+    groups.push({
+      id: "work-gmail",
+      title: "星標工作郵件自動同步 · #gmail",
+      subtitle: "由工作 Gmail 星標 100% 唯讀同步入個人 Todoist",
+      icon: "mail",
+      variant: "arc",
+      defaultOpen: true,
+      collapseLimit: 6,
+      items: gmail,
+    });
+  }
+  if (feishu.length) {
+    groups.push({
+      id: "work-feishu",
+      title: "飛書跟進事項 · #feishu",
+      subtitle: "經 Gemini 指揮官／手動記錄嘅飛書工作任務",
+      icon: "send",
+      variant: "side",
+      defaultOpen: true,
+      collapseLimit: 6,
+      items: feishu,
+    });
+  }
+  if (general.length) {
+    groups.push({
+      id: "work-general",
+      title: "其他工作跟進 · #work",
+      subtitle: "個人 Todoist 內獨立工作分區任務",
+      icon: "folder",
+      variant: "side",
+      defaultOpen: !urgent.length && !gmail.length,
+      collapseLimit: 6,
+      items: general,
+    });
+  }
+  return groups;
 }

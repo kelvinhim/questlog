@@ -16,6 +16,7 @@ const health = {
   vault: { status: "idle", detail: "本機模式" },
   weather: { status: "idle", detail: "載入中" },
   mufc: { status: "idle", detail: "載入中" },
+  bridge: { status: "idle", detail: "未設定橋接" },
 };
 
 let entries = [];

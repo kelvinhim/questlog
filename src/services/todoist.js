@@ -302,6 +302,92 @@ export async function createTodoistTask(payload, config) {
   return res.data;
 }
 
+export const PERSONAL_WORK_PROJECT_NAME = "💼 工作跟進";
+
+/**
+ * Finds or creates a dedicated PERSONAL (non-shared) work project inside the user's own Todoist account.
+ * Strictly NEVER touches EMTMENA or any shared workspace project.
+ */
+export async function ensurePersonalWorkProject(workspace, config) {
+  const personalProjects = Array.isArray(workspace?.projects) ? workspace.projects : [];
+  const existing = personalProjects.find(
+    (p) =>
+      !p.is_shared &&
+      !p.workspace_id &&
+      /工作跟進|工作專區|work\s*follow|^work$/i.test(String(p.name || "").trim())
+  );
+  if (existing?.id) return String(existing.id);
+
+  const token = (config?.todoist || "").trim();
+  const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());
+  if (!token && !hasProxy) return null;
+
+  try {
+    const baseUrl = getBaseUrl(config);
+    const res = await apiRequest({
+      service: "Todoist v1",
+      operation: "Create Personal Work Project",
+      url: `${baseUrl}/projects`,
+      options: {
+        method: "POST",
+        headers: buildHeaders(config, true),
+        body: JSON.stringify({ name: PERSONAL_WORK_PROJECT_NAME }),
+      },
+    });
+    const created = res.data;
+    if (created?.id) {
+      if (Array.isArray(workspace?.projects)) {
+        workspace.projects.push(created);
+      }
+      if (workspace?.projectsMap) {
+        workspace.projectsMap[String(created.id)] = created;
+      }
+      recordDiag({
+        source: "Todoist v1 · Project",
+        ok: true,
+        statusCode: res.status,
+        ms: res.ms,
+        summary: `已於個人帳號建立專屬工作分區「${PERSONAL_WORK_PROJECT_NAME}」`,
+      });
+      return String(created.id);
+    }
+  } catch {
+    // Non-fatal: still create task with #work label even if project limit reached on free Todoist
+  }
+  return null;
+}
+
+/**
+ * Creates a work task inside the user's OWN personal Todoist account with `#work` (and source label),
+ * placed in the dedicated personal `💼 工作跟進` project (strictly isolated from shared EMTMENA).
+ */
+export async function createWorkTodoistTask(
+  { content, description = "", due_date = getHKDateStr(), labels = [], source = "", priority = 2, workspace = null },
+  config
+) {
+  const cleanLabels = new Set(["work"]);
+  for (const l of labels || []) {
+    const c = String(l || "").trim().replace(/^#/, "");
+    if (c) cleanLabels.add(c);
+  }
+  const srcLower = String(source || "").toLowerCase();
+  if (/飛書|feishu|lark/.test(srcLower)) cleanLabels.add("feishu");
+  else if (/gmail|email|郵件|電郵/.test(srcLower)) cleanLabels.add("gmail");
+
+  const projectId = await ensurePersonalWorkProject(workspace, config);
+  const payload = {
+    content: String(content || "").trim(),
+    description: String(description || "").trim(),
+    due_date,
+    labels: Array.from(cleanLabels),
+    priority,
+  };
+  if (projectId) {
+    payload.project_id = projectId;
+  }
+  return createTodoistTask(payload, config);
+}
+
 export async function testTodoistConnection(config) {
   const token = (config?.todoist || "").trim();
   const hasProxy = Boolean((config?.todoistProxyUrl || "").trim());

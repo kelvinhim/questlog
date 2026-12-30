@@ -31,6 +31,14 @@ import {
 } from "./domain/state.js";
 import { applySubstatReaction } from "./domain/substats.js";
 import { getDueScheduledSlot, markSlotCompleted } from "./services/aiScheduler.js";
+import {
+  buildICloudCalendarShortcutPrompt,
+  buildWorkAppsScriptCode,
+  compileBridgeSnapshot,
+  fetchBridgeFeed,
+  hasBridgeConfigured,
+  testBridgeConnection,
+} from "./services/bridgeSync.js";
 import { buildLocalNaturalDaySummary, getNaturalDayLogs } from "./services/dayOneSummary.js";
 import {
   buildDiagnosticReportText,
@@ -82,6 +90,7 @@ import { fetchManUtdIntel } from "./services/manUtd.js";
 import {
   closeTodoistTask,
   createTodoistTask,
+  createWorkTodoistTask,
   deleteTodoistTaskRemote,
   rescheduleTodoistTaskToToday,
   syncTodoistWorkspace,
@@ -134,6 +143,8 @@ const liveIntel = {
   weatherLoading: false,
   mufc: null,
   mufcLoading: false,
+  bridge: state.bridgeCache ? compileBridgeSnapshot(state.bridgeCache) : null,
+  bridgeLoading: false,
 };
 
 const uiState = {
@@ -149,6 +160,7 @@ const uiState = {
   backendUnlocked: false,
   bountyExpanded: null, // null = auto (open when today <= 3)
   mufcExpanded: false,
+  calendarExpanded: false,
   confirmDeleteId: null,
   groupOpenState: {},
   groupExpandAll: {},
@@ -317,7 +329,123 @@ function renderTopIntelBar() {
     mufc: liveIntel.mufc,
     mufcLoading: liveIntel.mufcLoading,
     mufcExpanded: uiState.mufcExpanded,
+    bridgeIntel: liveIntel.bridge,
+    bridgeLoading: liveIntel.bridgeLoading,
+    bridgeConfigured: hasBridgeConfigured(config),
+    calendarExpanded: uiState.calendarExpanded,
   });
+}
+
+async function syncStarredEmailsToTodoist(starredEmails = []) {
+  if (!starredEmails.length) return 0;
+  if (config.autoSyncStarredGmail === false) return 0;
+  if (!hasTodoistConfigured() || workspace.isDemo) return 0;
+
+  const existingIds = new Set(state.importedEmailIds || []);
+  const existingTaskDescs = (workspace.tasks || []).map((t) => String(t.description || ""));
+
+  const toImport = [];
+  for (const em of starredEmails) {
+    const tid = String(em.threadId || "").trim();
+    if (!tid || existingIds.has(tid)) continue;
+    const marker = `[gmail:${tid}]`;
+    if (existingTaskDescs.some((d) => d.includes(marker))) {
+      existingIds.add(tid);
+      continue;
+    }
+    toImport.push(em);
+    if (toImport.length >= 5) break; // safety cap per sync
+  }
+
+  let createdCount = 0;
+  for (const em of toImport) {
+    const tid = String(em.threadId);
+    try {
+      await createWorkTodoistTask(
+        {
+          content: `📧 ${em.subject}`.slice(0, 140),
+          description: [
+            em.from ? `寄件人：${em.from}` : "",
+            em.snippet ? `摘要：${em.snippet}` : "",
+            em.url ? `唯讀檢視：${em.url}` : "",
+            `[gmail:${tid}]`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          due_date: getHKDateStr(),
+          labels: ["work", "gmail"],
+          source: "gmail",
+          priority: 3,
+          workspace,
+        },
+        config
+      );
+      existingIds.add(tid);
+      createdCount += 1;
+    } catch {
+      // Stop on error; Diagnostics already recorded the failure
+      break;
+    }
+  }
+
+  if (existingIds.size !== (state.importedEmailIds || []).length) {
+    state.importedEmailIds = Array.from(existingIds).slice(-120);
+    await saveState();
+  }
+
+  if (createdCount > 0) {
+    showToast(`已自動同步 ${createdCount} 封星標工作郵件入「💼 工作跟進」(#work)`, "gold");
+    await runTodoistSync({ notify: false, triggerAi: false });
+  }
+  return createdCount;
+}
+
+async function refreshBridgeSync({ force = false, notify = false } = {}) {
+  if (!hasBridgeConfigured(config)) {
+    if (notify) {
+      showToast("尚未設定 Cloudflare Worker 橋接網址與密鑰", "err");
+      switchTab("settings");
+      $("bridgeWizardPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    return null;
+  }
+
+  liveIntel.bridgeLoading = true;
+  renderTopIntelBar();
+
+  try {
+    const result = await fetchBridgeFeed(config, { force });
+    liveIntel.bridgeLoading = false;
+    if (result?.compiled) {
+      liveIntel.bridge = result.compiled;
+      if (result.raw) {
+        state.bridgeCache = {
+          updatedAt: result.raw.updatedAt || new Date().toISOString(),
+          icloudUpdatedAt: result.raw.icloudUpdatedAt || null,
+          workUpdatedAt: result.raw.workUpdatedAt || null,
+          events: result.raw.events || [],
+          starredEmails: result.raw.starredEmails || [],
+        };
+        persistLocalState(state);
+      }
+      renderAll();
+      const imported = await syncStarredEmailsToTodoist(result.compiled.starredEmails || []);
+      if (notify && imported === 0) {
+        showToast(
+          `日曆與星標已同步：今日 ${result.compiled.todayEvents.length} 項行程 · ${result.compiled.starredEmails.length} 封星標郵件`
+        );
+      }
+    }
+    return result?.compiled || null;
+  } catch (err) {
+    liveIntel.bridgeLoading = false;
+    renderTopIntelBar();
+    if (notify) {
+      showErrorBanner("日曆／星標橋接同步失敗", err.message);
+      showToast("橋接同步失敗，請查看診斷中心", "err");
+    }
+    return null;
+  }
 }
 
 async function refreshLiveIntel({ force = false, notify = false } = {}) {
@@ -329,6 +457,7 @@ async function refreshLiveIntel({ force = false, notify = false } = {}) {
   const [weatherRes, mufcRes] = await Promise.allSettled([
     fetchHKWeather({ force }),
     fetchManUtdIntel({ force }),
+    hasBridgeConfigured(config) ? refreshBridgeSync({ force, notify: false }) : Promise.resolve(null),
   ]);
 
   liveIntel.weatherLoading = false;
@@ -340,7 +469,7 @@ async function refreshLiveIntel({ force = false, notify = false } = {}) {
     liveIntel.mufc = mufcRes.value;
   }
   renderTopIntelBar();
-  if (notify) showToast("已更新香港天氣、假期與曼聯賽程");
+  if (notify) showToast("已更新香港天氣、日曆行程與曼聯賽程");
 }
 
 function renderAll() {
@@ -385,6 +514,9 @@ function renderAll() {
     todoistStatus,
     todoistError,
     isDemo: Boolean(workspace.isDemo),
+    bridgeIntel: liveIntel.bridge,
+    bridgeConfigured: hasBridgeConfigured(config),
+    importedEmailIds: state.importedEmailIds || [],
   });
 
   renderQuestLocationBar({
@@ -577,7 +709,8 @@ function renderBackendSummary() {
   const fbSet = Boolean((config.firebase || "").trim()) || hasDefaultFirebaseConfig();
   const tdSet = hasTodoistConfigured();
   const gmSet = hasGeminiConfigured();
-  const anyConfigured = fbSet || tdSet || gmSet;
+  const brSet = hasBridgeConfigured(config);
+  const anyConfigured = fbSet || tdSet || gmSet || brSet;
 
   if (grid) {
     grid.innerHTML = `
@@ -595,6 +728,11 @@ function renderBackendSummary() {
         <span class="backend-status-title">Gemini AI</span>
         <span class="backend-status-state">${gmSet ? "已設定" : "未設定"}</span>
         <span class="backend-status-sub">${escapeHtml(config.geminiModel || DEFAULT_GEMINI_MODEL)}</span>
+      </div>
+      <div class="backend-status-card ${brSet ? "ok" : ""}">
+        <span class="backend-status-title">日曆／星標橋接</span>
+        <span class="backend-status-state">${brSet ? "已連接" : "未設定"}</span>
+        <span class="backend-status-sub">${brSet ? "100% 唯讀同步" : "可接 Cloudflare"}</span>
       </div>
     `;
   }
@@ -1607,6 +1745,15 @@ async function handleSendCommander() {
           ${icon("calendar")}<span>一鍵加入 Fantastical：${escapeHtml(res.fantastical)}</span>
         </a>`;
     }
+    if (res.todoistWorkItems?.length) {
+      for (const wi of res.todoistWorkItems) {
+        const srcBadge = wi.source ? ` (${escapeHtml(wi.source)})` : "";
+        actionHtml += `
+          <button type="button" class="btn btn-primary" style="margin-top:8px;" data-action="quick-add-work" data-content="${escapeHtml(wi.content)}" data-source="${escapeHtml(wi.source || "工作")}">
+            ${icon("briefcase")}<span>加入工作專區 (#work)${srcBadge}：${escapeHtml(wi.content)}</span>
+          </button>`;
+      }
+    }
     if (res.todoistAdd) {
       actionHtml += `
         <button type="button" class="btn btn-secondary" style="margin-top:8px;" data-action="quick-add-todoist" data-content="${escapeHtml(res.todoistAdd)}">
@@ -1772,8 +1919,11 @@ function populateSettingsForm() {
   $("cfgGeminiModel").value = config.geminiModel || DEFAULT_GEMINI_MODEL;
   $("cfgMaxStamina").value = String(state.maxStamina || 6);
   $("cfgAutoAi").checked = config.autoAiReview !== false;
+  if ($("cfgAutoSyncGmail")) $("cfgAutoSyncGmail").checked = config.autoSyncStarredGmail !== false;
   $("cfgExcludeShared").checked = config.excludeSharedProjects !== false;
   $("cfgExcludedProjects").value = config.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide";
+  if ($("cfgBridgeUrl")) $("cfgBridgeUrl").value = config.bridgeUrl || "";
+  if ($("cfgBridgeToken")) $("cfgBridgeToken").value = config.bridgeToken || "";
   $("cfgTodoistProxy").value = config.todoistProxyUrl || "";
   $("cfgGeminiProxy").value = config.geminiProxyUrl || "";
 
@@ -1790,6 +1940,7 @@ function populateSettingsForm() {
 
 async function handleSaveGameplayPrefs() {
   config.autoAiReview = $("cfgAutoAi").checked;
+  if ($("cfgAutoSyncGmail")) config.autoSyncStarredGmail = $("cfgAutoSyncGmail").checked;
   persistLocalConfig(config);
 
   const nextMax = Math.max(3, Math.min(12, Number($("cfgMaxStamina").value) || 6));
@@ -1809,8 +1960,11 @@ async function handleSaveSettings() {
   config.gemini = $("cfgGemini").value.trim();
   config.geminiModel = $("cfgGeminiModel").value || DEFAULT_GEMINI_MODEL;
   config.autoAiReview = $("cfgAutoAi").checked;
+  if ($("cfgAutoSyncGmail")) config.autoSyncStarredGmail = $("cfgAutoSyncGmail").checked;
   config.excludeSharedProjects = $("cfgExcludeShared").checked;
   config.excludedProjects = $("cfgExcludedProjects").value.trim() || "EMTMENA, MENA, Team Setup Guide";
+  if ($("cfgBridgeUrl")) config.bridgeUrl = $("cfgBridgeUrl").value.trim().replace(/\/+$/, "");
+  if ($("cfgBridgeToken")) config.bridgeToken = $("cfgBridgeToken").value.trim();
   config.todoistProxyUrl = $("cfgTodoistProxy").value.trim();
   config.geminiProxyUrl = $("cfgGeminiProxy").value.trim();
   persistLocalConfig(config);
@@ -1834,6 +1988,9 @@ async function handleSaveSettings() {
     showErrorBanner("Firebase 設定錯誤", err.message);
   }
   await runTodoistSync({ notify: false, triggerAi: true });
+  if (hasBridgeConfigured(config)) {
+    await refreshBridgeSync({ force: true, notify: false });
+  }
   await checkScheduledAiOverview();
 }
 
@@ -1878,6 +2035,9 @@ async function handleVaultEncryptUpload() {
         todoist: $("cfgTodoist").value.trim() || config.todoist || "",
         gemini: $("cfgGemini").value.trim() || config.gemini || "",
         geminiModel: $("cfgGeminiModel").value || config.geminiModel || DEFAULT_GEMINI_MODEL,
+        bridgeUrl: ($("cfgBridgeUrl")?.value || config.bridgeUrl || "").trim().replace(/\/+$/, ""),
+        bridgeToken: ($("cfgBridgeToken")?.value || config.bridgeToken || "").trim(),
+        autoSyncStarredGmail: $("cfgAutoSyncGmail") ? $("cfgAutoSyncGmail").checked : config.autoSyncStarredGmail !== false,
         todoistProxyUrl: $("cfgTodoistProxy").value.trim() || "",
         geminiProxyUrl: $("cfgGeminiProxy").value.trim() || "",
       },
@@ -1885,7 +2045,7 @@ async function handleVaultEncryptUpload() {
     );
     await saveVaultEnvelopeToCloud(envelope);
     $("vaultPassphrase").value = "";
-    showToast("API Keys 已加密同步至個人雲端保險庫", "gold");
+    showToast("API Keys 與橋接密鑰已加密同步至個人雲端保險庫", "gold");
   } catch (err) {
     showErrorBanner("保險庫加密上傳失敗", err.message);
     showToast(err.message, "err");
@@ -1910,6 +2070,9 @@ async function handleVaultUnlockSync() {
       todoist: secrets.todoist || config.todoist || "",
       gemini: secrets.gemini || config.gemini || "",
       geminiModel: secrets.geminiModel || config.geminiModel || DEFAULT_GEMINI_MODEL,
+      bridgeUrl: secrets.bridgeUrl || config.bridgeUrl || "",
+      bridgeToken: secrets.bridgeToken || config.bridgeToken || "",
+      autoSyncStarredGmail: secrets.autoSyncStarredGmail !== false,
       todoistProxyUrl: secrets.todoistProxyUrl || "",
       geminiProxyUrl: secrets.geminiProxyUrl || "",
     };
@@ -1920,11 +2083,14 @@ async function handleVaultUnlockSync() {
     recordDiag({
       source: "Vault · Unlock",
       ok: true,
-      summary: "成功解密並載入個人 API Keys",
+      summary: "成功解密並載入個人 API Keys 與橋接設定",
     });
     $("cloudVaultPromptBanner")?.classList.remove("visible");
     showToast("已從雲端保險庫解鎖並同步 Keys", "gold");
     await runTodoistSync({ notify: false, triggerAi: true });
+    if (hasBridgeConfigured(config)) {
+      await refreshBridgeSync({ force: true, notify: false });
+    }
     await checkScheduledAiOverview();
   } catch (err) {
     showErrorBanner("保險庫解鎖失敗", err.message);
@@ -1966,6 +2132,9 @@ async function handleExportSyncBundle({ download = false } = {}) {
     todoist: (config.todoist || "").trim(),
     gemini: (config.gemini || "").trim(),
     geminiModel: config.geminiModel || DEFAULT_GEMINI_MODEL,
+    bridgeUrl: (config.bridgeUrl || "").trim(),
+    bridgeToken: (config.bridgeToken || "").trim(),
+    autoSyncStarredGmail: config.autoSyncStarredGmail !== false,
     excludeSharedProjects: config.excludeSharedProjects !== false,
     excludedProjects: config.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide",
     autoAiReview: config.autoAiReview !== false,
@@ -1973,8 +2142,8 @@ async function handleExportSyncBundle({ download = false } = {}) {
     geminiProxyUrl: (config.geminiProxyUrl || "").trim(),
     maxStamina: state.maxStamina || 6,
   };
-  if (!bundleData.firebase && !bundleData.todoist && !bundleData.gemini) {
-    showToast("目前尚未設定任何 Firebase / API Key 可匯出", "err");
+  if (!bundleData.firebase && !bundleData.todoist && !bundleData.gemini && !bundleData.bridgeUrl) {
+    showToast("目前尚未設定任何 Firebase / API Key / 橋接可匯出", "err");
     return;
   }
 
@@ -2027,6 +2196,9 @@ async function handleImportSyncBundle() {
       todoist: restored.todoist || config.todoist || "",
       gemini: restored.gemini || config.gemini || "",
       geminiModel: restored.geminiModel || config.geminiModel || DEFAULT_GEMINI_MODEL,
+      bridgeUrl: restored.bridgeUrl || config.bridgeUrl || "",
+      bridgeToken: restored.bridgeToken || config.bridgeToken || "",
+      autoSyncStarredGmail: restored.autoSyncStarredGmail !== false,
       excludeSharedProjects: restored.excludeSharedProjects !== false,
       excludedProjects: restored.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide",
       autoAiReview: restored.autoAiReview !== false,
@@ -2046,7 +2218,7 @@ async function handleImportSyncBundle() {
     if ($("syncBundleInput")) $("syncBundleInput").value = "";
     renderAll();
 
-    showToast("已成功還原全部設定（Firebase + Todoist + Gemini）！正在重新連線...", "gold");
+    showToast("已成功還原全部設定（Firebase + Todoist + Gemini + 日曆橋接）！正在重新連線...", "gold");
     recordDiag({
       source: "Sync Bundle",
       ok: true,
@@ -2059,6 +2231,9 @@ async function handleImportSyncBundle() {
       showErrorBanner("Firebase 初始化失敗", err.message);
     }
     await runTodoistSync({ notify: false, triggerAi: true });
+    if (hasBridgeConfigured(config)) {
+      await refreshBridgeSync({ force: true, notify: false });
+    }
     await checkScheduledAiOverview();
   } catch (err) {
     showToast(err.message, "err");
@@ -2074,6 +2249,9 @@ async function initFirebaseFlow() {
         if (res?.exists && res.data) {
           state = normalizeState(res.data);
           persistLocalState(state);
+          if (state.bridgeCache && !liveIntel.bridge) {
+            liveIntel.bridge = compileBridgeSnapshot(state.bridgeCache);
+          }
         } else {
           await saveMainStateToCloud(state);
         }
@@ -2160,6 +2338,9 @@ const GUARDED_SUBMIT_ACTIONS = new Set([
   "select-familiar",
   "confirm-matched-tasks",
   "quick-add-todoist",
+  "quick-add-work",
+  "quick-add-work-input",
+  "import-starred-email",
 ]);
 
 function bindEvents() {
@@ -2327,6 +2508,98 @@ function bindEvents() {
       } catch (err) {
         showErrorBanner("建立 Todoist 任務失敗", err.message);
         showToast("新增失敗", "err");
+      } finally {
+        target.disabled = false;
+      }
+    } else if (action === "quick-add-work") {
+      const content = target.dataset.content;
+      const source = target.dataset.source || "工作";
+      if (!content) return;
+      try {
+        target.disabled = true;
+        await createWorkTodoistTask(
+          {
+            content,
+            description: `由 Gemini 指揮官提煉加入（來源：${source}）`,
+            due_date: getHKDateStr(),
+            source,
+            workspace,
+          },
+          config
+        );
+        target.innerHTML = `${icon("check")}<span>已加入工作專區：${escapeHtml(content)}</span>`;
+        showToast(`已加入「💼 工作跟進」(#work)：${content}`, "gold");
+        await runTodoistSync({ notify: false, triggerAi: true });
+      } catch (err) {
+        target.disabled = false;
+        showErrorBanner("建立工作任務失敗", err.message);
+        showToast("新增工作任務失敗", "err");
+      }
+    } else if (action === "quick-add-work-input") {
+      const inp = $("quickWorkInput");
+      const content = inp?.value.trim() || "";
+      if (!content) {
+        showToast("請先輸入要跟進嘅工作事項", "err");
+        return;
+      }
+      const source = /飛書|feishu|lark/i.test(content) ? "飛書" : /email|gmail|郵件/i.test(content) ? "Gmail" : "工作";
+      try {
+        target.disabled = true;
+        await createWorkTodoistTask(
+          {
+            content,
+            due_date: getHKDateStr(),
+            source,
+            workspace,
+          },
+          config
+        );
+        if (inp) inp.value = "";
+        showToast(`已新增工作待辦 (#work)：${content}`, "gold");
+        await runTodoistSync({ notify: false, triggerAi: true });
+      } catch (err) {
+        showErrorBanner("建立工作任務失敗", err.message);
+        showToast("新增失敗", "err");
+      } finally {
+        target.disabled = false;
+      }
+    } else if (action === "import-starred-email") {
+      const tid = target.dataset.threadId;
+      const email = (liveIntel.bridge?.starredEmails || []).find((m) => String(m.threadId) === String(tid));
+      if (!email) {
+        showToast("找不到該封星標郵件資料", "err");
+        return;
+      }
+      try {
+        target.disabled = true;
+        await createWorkTodoistTask(
+          {
+            content: `📧 ${email.subject}`.slice(0, 140),
+            description: [
+              email.from ? `寄件人：${email.from}` : "",
+              email.snippet ? `摘要：${email.snippet}` : "",
+              email.url ? `唯讀檢視：${email.url}` : "",
+              `[gmail:${email.threadId}]`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            due_date: getHKDateStr(),
+            labels: ["work", "gmail"],
+            source: "gmail",
+            priority: 3,
+            workspace,
+          },
+          config
+        );
+        const set = new Set(state.importedEmailIds || []);
+        set.add(String(email.threadId));
+        state.importedEmailIds = Array.from(set).slice(-120);
+        await saveState();
+        showToast(`已加入工作專區 (#work #gmail)：${email.subject}`, "gold");
+        await runTodoistSync({ notify: false, triggerAi: false });
+      } catch (err) {
+        showErrorBanner("匯入星標郵件失敗", err.message);
+        showToast("匯入失敗", "err");
       } finally {
         target.disabled = false;
       }
@@ -2508,6 +2781,17 @@ function bindEvents() {
         showErrorBanner("Gemini 測試失敗", err.message);
         showToast("Gemini 連線失敗", "err");
       }
+    } else if (action === "test-bridge") {
+      try {
+        const res = await testBridgeConnection({
+          bridgeUrl: ($("cfgBridgeUrl")?.value || config.bridgeUrl || "").trim(),
+          bridgeToken: ($("cfgBridgeToken")?.value || config.bridgeToken || "").trim(),
+        });
+        showToast(`橋接正常 (${res.ms}ms · 今日 ${res.todayCount} 行程 · ${res.emailCount} 星標郵件)`, "gold");
+      } catch (err) {
+        showErrorBanner("日曆／星標橋接測試失敗", err.message);
+        showToast("橋接測試失敗", "err");
+      }
     } else if (action === "copy-diag") {
       try {
         await navigator.clipboard.writeText(buildDiagnosticReportText());
@@ -2527,6 +2811,56 @@ function bindEvents() {
     } else if (action === "toggle-mufc-drawer") {
       uiState.mufcExpanded = !uiState.mufcExpanded;
       renderTopIntelBar();
+    } else if (action === "toggle-calendar-drawer") {
+      uiState.calendarExpanded = !uiState.calendarExpanded;
+      renderTopIntelBar();
+    } else if (action === "goto-bridge-setup") {
+      switchTab("settings");
+      setTimeout(() => {
+        $("bridgeWizardPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    } else if (action === "sync-bridge") {
+      await refreshBridgeSync({ force: true, notify: true });
+    } else if (action === "copy-worker-code") {
+      try {
+        const resp = await fetch(`./cloudflare-worker/worker.js?v=${Date.now()}`, { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const code = await resp.text();
+        await navigator.clipboard.writeText(code);
+        showToast("已複製 Cloudflare Worker 程式碼！直接貼去 Cloudflare Deploy 即可", "gold");
+      } catch (err) {
+        showToast(`複製 Worker 碼失敗：${err.message}`, "err");
+      }
+    } else if (action === "copy-work-gas") {
+      const url = ($("cfgBridgeUrl")?.value || config.bridgeUrl || "").trim();
+      const tok = ($("cfgBridgeToken")?.value || config.bridgeToken || "").trim();
+      const script = buildWorkAppsScriptCode(url, tok);
+      try {
+        await navigator.clipboard.writeText(script);
+        showToast(
+          url && tok
+            ? "已複製 100% 唯讀工作 Google Apps Script（已自動填好你嘅網址與密鑰）！"
+            : "已複製 100% 唯讀 Google Apps Script（請記得填入你嘅 Worker 網址同密鑰）",
+          "gold"
+        );
+      } catch {
+        showToast("瀏覽器唔允許剪貼簿存取", "err");
+      }
+    } else if (action === "copy-icloud-cal-prompt") {
+      const url = ($("cfgBridgeUrl")?.value || config.bridgeUrl || "").trim();
+      const tok = ($("cfgBridgeToken")?.value || config.bridgeToken || "").trim();
+      const prompt = buildICloudCalendarShortcutPrompt(url, tok);
+      try {
+        await navigator.clipboard.writeText(prompt);
+        showToast(
+          url && tok
+            ? "已複製 iCloud 多日曆 Apple 捷徑 AI 指令（已代入網址與密鑰）！"
+            : "已複製 iCloud 多日曆捷徑指令（先填好 Worker 網址再複製會自動代入）",
+          "gold"
+        );
+      } catch {
+        showToast("瀏覽器唔允許剪貼簿存取", "err");
+      }
     } else if (action === "delete-category-rule") {
       const rid = target.dataset.ruleId;
       state.categoryRules = state.categoryRules.filter((r) => r.id !== rid);

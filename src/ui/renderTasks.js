@@ -9,6 +9,7 @@ import {
   buildCollectionGroups,
   buildTodayGroups,
   buildUpcomingGroups,
+  buildWorkGroups,
   extractFilterTags,
   filterQuests,
 } from "../domain/classifier.js";
@@ -89,6 +90,13 @@ function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCa
               quest._projectName && !/^inbox$/i.test(quest._projectName)
                 ? `<span class="meta-chip">${icon("folder")}${escapeHtml(quest._projectName)}</span>`
                 : ""
+            }
+            ${
+              (quest.labels || [])
+                .filter((l) => /^(work|工作|gmail|feishu|飛書)$/i.test(String(l)))
+                .slice(0, 3)
+                .map((l) => `<span class="meta-chip work-tag">#${escapeHtml(l)}</span>`)
+                .join("")
             }
             ${
               rpg.questLine && rpg.questLine !== quest._projectName
@@ -196,6 +204,62 @@ export function renderTagFilterBar(container, allQuests, activeTag, activeSubtab
   ].join("");
 }
 
+function renderStarredEmailsPanel({ starredEmails = [], importedEmailIds = [], bridgeConfigured = false }) {
+  const importedSet = new Set(importedEmailIds || []);
+  if (!bridgeConfigured && !starredEmails.length) {
+    return `
+      <div class="work-email-panel">
+        <div class="work-quickbar-head" style="margin-bottom:4px;">
+          <span class="work-quickbar-title" style="color:var(--gold-bright);">${icon("mail")}星標工作 Gmail 自動同步（100% 唯讀）</span>
+          <button type="button" class="btn-micro" style="color:var(--gold-bright);" data-action="goto-bridge-setup">設定橋接</button>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-secondary); line-height:1.5;">
+          連接免費 Cloudflare Worker 後，你在工作 Gmail 加咗星號／Pin 嘅郵件會自動同步入你個人 Todoist 嘅「💼 工作跟進」分區（附 <code>#work</code> <code>#gmail</code> 標籤），系統絕無任何覆 Email 權限。
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div class="work-email-panel">
+      <div class="work-quickbar-head" style="margin-bottom:4px;">
+        <span class="work-quickbar-title" style="color:var(--gold-bright);">${icon("mail")}已星標工作郵件（100% 唯讀 · ${starredEmails.length}）</span>
+        <button type="button" class="btn-micro" data-action="sync-bridge">${icon("refresh")}立即同步</button>
+      </div>
+      ${
+        starredEmails.length
+          ? starredEmails
+              .slice(0, 10)
+              .map((em) => {
+                const synced = importedSet.has(String(em.threadId));
+                return `
+                  <div class="work-email-card">
+                    <div class="work-email-head">
+                      <div class="work-email-subj">${escapeHtml(em.subject)}</div>
+                      <span class="status-chip ${synced ? "ok" : "warn"}" style="flex-shrink:0;">
+                        <span class="status-dot"></span>
+                        <span>${synced ? "已入 Todoist" : "待同步"}</span>
+                      </span>
+                    </div>
+                    <div class="work-email-meta">${escapeHtml(em.from || "未知寄件人")}</div>
+                    ${em.snippet ? `<div class="work-email-snip">${escapeHtml(em.snippet)}</div>` : ""}
+                    <div class="btn-row" style="margin-top:6px;">
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="import-starred-email" data-thread-id="${escapeHtml(em.threadId)}">
+                        ${icon("plus")}${synced ? "再次加入工作任務" : "加入工作任務 (#work)"}
+                      </button>
+                      ${
+                        em.url
+                          ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(em.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">在 Gmail 檢視</a>`
+                          : ""
+                      }
+                    </div>
+                  </div>`;
+              })
+              .join("")
+          : `<div style="font-size:11.5px; color:var(--text-tertiary); margin-top:4px;">目前工作 Gmail 暫無近 14 日星標郵件。</div>`
+      }
+    </div>`;
+}
+
 export function renderQuestBoard({
   subtabsEl,
   tagFilterEl,
@@ -205,12 +269,17 @@ export function renderQuestBoard({
   todoistStatus,
   todoistError,
   isDemo,
+  bridgeIntel = null,
+  bridgeConfigured = false,
+  importedEmailIds = [],
 }) {
   const { buckets } = organized;
+  const workList = buckets.work || [];
   const cleanupCount = buckets.overdue.length + buckets.stale.length;
 
   const tabDefs = [
     { id: "today", label: "今日作戰", count: buckets.today.length, iconName: "sword" },
+    { id: "work", label: "工作專區", count: workList.length, iconName: "briefcase" },
     { id: "upcoming", label: "限期推進", count: buckets.upcoming.length, iconName: "clock" },
     { id: "collections", label: "彈性分類", count: buckets.collections.length, iconName: "layers" },
     {
@@ -269,6 +338,40 @@ export function renderQuestBoard({
     questType: uiState.typeFilter,
     tag: uiState.tagFilter,
   };
+
+  if (uiState.activeSubtab === "work") {
+    const workFiltered = filterQuests(workList, filterCfg);
+    const starredEmails = bridgeIntel?.starredEmails || [];
+    const quickBarHtml = `
+      <div class="work-quickbar">
+        <div class="work-quickbar-head">
+          <span class="work-quickbar-title">${icon("briefcase")}個人 Todoist 獨立工作分區（#work · 不碰 EMTMENA）</span>
+          <button type="button" class="btn-micro" data-action="sync-bridge">${icon("refresh")}同步星標</button>
+        </div>
+        <div class="work-quickbar-form">
+          <input id="quickWorkInput" type="text" placeholder="快速記低飛書／工作跟進（自動加 #work 入「💼 工作跟進」）..." />
+          <button type="button" class="btn btn-primary btn-sm" data-action="quick-add-work-input">${icon("plus")}加入</button>
+        </div>
+      </div>`;
+
+    const groupsHtml = workFiltered.length
+      ? buildWorkGroups(workFiltered)
+          .map((g) => renderGroupSection(g, uiState))
+          .join("")
+      : `<div class="empty-state">
+          ${icon("briefcase")}
+          <div>工作專區目前暫無待辦！可以直接喺上方輸入、用 Gemini 指揮官語音交代飛書／電郵事項，或喺工作 Gmail 加星號自動同步。</div>
+        </div>`;
+
+    const emailsHtml = renderStarredEmailsPanel({
+      starredEmails,
+      importedEmailIds,
+      bridgeConfigured,
+    });
+
+    boardEl.innerHTML = `${quickBarHtml}${groupsHtml}${emailsHtml}`;
+    return;
+  }
 
   if (uiState.activeSubtab === "overdue") {
     const overdueFiltered = filterQuests(buckets.overdue, filterCfg);
@@ -330,7 +433,22 @@ export function renderQuestBoard({
   const filtered = filterQuests(rawBucketItems, filterCfg);
 
   let extraToolbar = "";
-  if (uiState.activeSubtab === "collections") {
+  if (uiState.activeSubtab === "today") {
+    const urgentWorkCount = workList.filter((q) => q._diffDays !== null && q._diffDays <= 0).length;
+    if (urgentWorkCount > 0) {
+      extraToolbar += `
+        <div class="work-today-callout">
+          <span>${icon("briefcase")}工作專區有 <strong>${urgentWorkCount}</strong> 項今日／急辦工作（已獨立分隔）</span>
+          <button type="button" class="btn-micro" style="color:#7ee8ff;" data-action="switch-subtab" data-subtab="work">查看工作 →</button>
+        </div>`;
+    }
+    if (isDemo) {
+      extraToolbar += `
+        <div class="collections-toolbar">
+          <span class="collections-hint">目前顯示示範委託 · 去「系統」填入 Todoist Token 即可載入個人真實任務</span>
+        </div>`;
+    }
+  } else if (uiState.activeSubtab === "collections") {
     const catTags = extractFilterTags(buckets.collections, "collections");
     const quickPills = catTags
       .map(
@@ -353,11 +471,6 @@ export function renderQuestBoard({
             </div>`
           : ""
       }`;
-  } else if (isDemo && uiState.activeSubtab === "today") {
-    extraToolbar = `
-      <div class="collections-toolbar">
-        <span class="collections-hint">目前顯示示範委託 · 去「系統」填入 Todoist Token 即可載入個人真實任務</span>
-      </div>`;
   }
 
   if (!filtered.length) {
@@ -369,7 +482,7 @@ export function renderQuestBoard({
     const emptyMsg = hasFilter
       ? "沒有符合目前篩選條件的任務。"
       : uiState.activeSubtab === "today"
-        ? "今日作戰任務暫無待辦！可以喺下方「公會委託板」揀 1–2 張微委託，或者安心休整。"
+        ? "今日個人作戰任務暫無待辦！可以喺下方「公會委託板」揀 1–2 張微委託，或者安心休整。"
         : uiState.activeSubtab === "upcoming"
           ? "未來暫無已排期任務。"
           : "目前未有彈性分類項目。";
@@ -404,7 +517,6 @@ export function renderQuestBoard({
     html += groups.map((g) => renderGroupSection(g, uiState)).join("");
   } else if (uiState.activeSubtab === "collections") {
     const groups = buildCollectionGroups(filtered);
-    // If a specific category chip is selected, auto-open that category group
     const adjustedGroups = uiState.tagFilter !== "ALL"
       ? groups.map((g) => ({ ...g, defaultOpen: true }))
       : groups;

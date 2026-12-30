@@ -97,7 +97,7 @@ export const DEFAULT_BOUNTY_STATE = {
 };
 
 export const DEFAULT_STATE = {
-  schemaVersion: 7,
+  schemaVersion: 8,
   level: 1,
   xp: 0,
   gold: 120,
@@ -109,6 +109,8 @@ export const DEFAULT_STATE = {
   exploredZones: [],
   lastFieldZone: null,
   savedPlaces: createDefaultSavedPlaces(),
+  bridgeCache: null,
+  importedEmailIds: [],
   rpgWorld: createInitialRpgWorld(),
   stats: {
     STR: {
@@ -206,12 +208,27 @@ export function normalizeState(raw) {
   const merged = {
     ...base,
     ...raw,
-    schemaVersion: 7,
+    schemaVersion: 8,
     maxStamina: Math.max(3, Math.min(12, Number(raw.maxStamina) || 6)),
     dailyMicroXp: isSameMicroDay ? Math.max(0, Math.round(Number(raw.dailyMicroXp) || 0)) : 0,
     lastMicroXpDate: todayHK,
     exploredZones: normalizedZones,
     savedPlaces: normalizeSavedPlaces(raw.savedPlaces),
+    bridgeCache:
+      raw.bridgeCache && typeof raw.bridgeCache === "object"
+        ? {
+            updatedAt: String(raw.bridgeCache.updatedAt || ""),
+            icloudUpdatedAt: raw.bridgeCache.icloudUpdatedAt || null,
+            workUpdatedAt: raw.bridgeCache.workUpdatedAt || null,
+            events: Array.isArray(raw.bridgeCache.events) ? raw.bridgeCache.events.slice(0, 80) : [],
+            starredEmails: Array.isArray(raw.bridgeCache.starredEmails)
+              ? raw.bridgeCache.starredEmails.slice(0, 25)
+              : [],
+          }
+        : null,
+    importedEmailIds: Array.isArray(raw.importedEmailIds)
+      ? raw.importedEmailIds.map((id) => String(id)).slice(-120)
+      : [],
     rpgWorld: normalizeRpgWorld(raw.rpgWorld),
     lastFieldZone:
       raw.lastFieldZone && typeof raw.lastFieldZone === "object" && raw.lastFieldZone.id

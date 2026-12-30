@@ -59,6 +59,8 @@ const SPRITES = {
   ring: `<rect x="6" y="2" width="4" height="2" fill="var(--gold-bright)"/><rect x="4" y="4" width="8" height="2"/><rect x="3" y="6" width="2" height="5"/><rect x="11" y="6" width="2" height="5"/><rect x="4" y="11" width="8" height="2"/>`,
   potion: `<rect x="6" y="1" width="4" height="2"/><rect x="7" y="3" width="2" height="2"/><rect x="5" y="5" width="6" height="2"/><rect x="3" y="7" width="10" height="6" fill="#ff5e78"/><rect x="5" y="13" width="6" height="2" fill="#ff5e78"/><rect x="5" y="8" width="2" height="2" fill="#ffd6de"/>`,
   chest: `<rect x="2" y="4" width="12" height="3"/><rect x="1" y="7" width="14" height="6"/><rect x="2" y="13" width="12" height="1"/><rect x="7" y="6" width="2" height="4" fill="var(--gold-bright)"/>`,
+  briefcase: `<rect x="5" y="2" width="6" height="2"/><rect x="4" y="4" width="2" height="1"/><rect x="10" y="4" width="2" height="1"/><rect x="1" y="5" width="14" height="9"/><rect x="2" y="9" width="12" height="1" fill="var(--bg-canvas)"/><rect x="7" y="8" width="2" height="3" fill="var(--gold-bright)"/>`,
+  mail: `<rect x="1" y="3" width="14" height="10"/><rect x="3" y="5" width="2" height="2" fill="var(--bg-canvas)"/><rect x="11" y="5" width="2" height="2" fill="var(--bg-canvas)"/><rect x="5" y="7" width="2" height="2" fill="var(--bg-canvas)"/><rect x="9" y="7" width="2" height="2" fill="var(--bg-canvas)"/><rect x="7" y="8" width="2" height="2" fill="var(--bg-canvas)"/>`,
 };
 
 export const CATEGORY_ICON_CHOICES = [

@@ -16,6 +16,7 @@ const HEALTH_LABELS = {
   vault: "加密保險庫",
   weather: "香港天文台",
   mufc: "曼聯賽程",
+  bridge: "日曆／星標橋接",
 };
 
 export function renderAiBriefingsList(container, briefings = []) {

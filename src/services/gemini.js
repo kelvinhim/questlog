@@ -9,6 +9,7 @@
 
 import { compileMemoryContext, computeStatStatus } from "../domain/state.js";
 import { getHKDateStr, getHKDateTimeStr } from "../utils/date.js";
+import { buildCalendarPromptContext } from "./bridgeSync.js";
 import { apiRequest, recordDiag, setServiceHealth } from "./diagnostics.js";
 import { getHKCalendarContext } from "./hkCalendar.js";
 import { buildManUtdPromptContext } from "./manUtd.js";
@@ -18,6 +19,7 @@ function buildLiveIntelContext(liveIntel = {}) {
   const cal = liveIntel.calendar || getHKCalendarContext();
   return [
     cal.promptContext,
+    buildCalendarPromptContext(liveIntel.bridge),
     buildWeatherPromptContext(liveIntel.weather),
     buildManUtdPromptContext(liveIntel.mufc),
   ]
@@ -510,11 +512,12 @@ export async function sendCommanderMessage(inputText, { config, tasks, state, li
     `\n=== 目前待辦個人任務清單（含 ID） ===\n${taskSummary || "（暫無）"}`,
     `\n用戶剛才講：「${inputText}」`,
     "回覆指引：",
-    "1. 結合即時香港日曆／假期／天氣／曼聯賽程同你對用戶嘅認識，簡短有力回應（3–5 句內）。",
+    "1. 結合即時香港日曆／用戶真實行事曆／假期／天氣／曼聯賽程同你對用戶嘅認識，簡短有力回應（3–5 句內）。",
     "2. **自動識別已完成任務**：如果用戶語音／文字講咗佢「已經做完／搞掂／買咗／覆咗／去完」某件事，而且同上方待辦清單入面任何一項或多項吻合，每吻合一項就另起一行輸出：[MATCH_DONE:該任務的ID|10字內識別理由]。只可以填上方清單真實存在嘅 ID；唔確定或用戶只係話「遲啲做」就唔好輸出。",
     "3. 如用戶提到明確日期/時間要加行程，另起一行輸出：[FANTASTICAL:自然語言日程描述]",
-    "4. 如用戶想新增個人待辦任務去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
-    "5. 如用戶透露咗值得長期記住嘅新習慣、身體狀況、作息變化或個人偏好，另起一行輸出：[MEMORY_NOTE:25字內精簡記憶條目]",
+    "4. **工作跟進事項（飛書／公司／客／工作 Email）**：如果用戶講到需要跟進嘅工作事項（例如喺飛書見到、老闆／同事／客戶交代、要覆工作電郵或準備會議文件），每一項另起一行輸出：[TODOIST_WORK:精簡工作任務標題|來源如飛書或Gmail或工作]。QuestLog 會自動加 #work（及 #feishu / #gmail）標籤放入個人 Todoist 嘅獨立工作分區（唔會碰共享 EMTMENA）。",
+    "5. 如用戶想新增非工作嘅個人生活待辦去 Todoist，另起一行輸出：[TODOIST_ADD:任務標題]",
+    "6. 如用戶透露咗值得長期記住嘅新習慣、身體狀況、作息變化或個人偏好，另起一行輸出：[MEMORY_NOTE:25字內精簡記憶條目]",
   ].join("\n");
 
   const res = await callGenerateContent(
@@ -539,11 +542,23 @@ export async function sendCommanderMessage(inputText, { config, tasks, state, li
     }
   }
 
+  const todoistWorkItems = [];
+  const workRegex = /\[TODOIST_WORK:([^|\]]+)(?:\|([^\]]+))?\]/g;
+  let wm;
+  while ((wm = workRegex.exec(res.text)) !== null) {
+    const content = String(wm[1] || "").trim().slice(0, 120);
+    const source = String(wm[2] || "工作").trim().slice(0, 20);
+    if (content) {
+      todoistWorkItems.push({ content, source });
+    }
+  }
+
   const fantasticalMatch = res.text.match(/\[FANTASTICAL:(.+?)\]/);
   const todoistAddMatch = res.text.match(/\[TODOIST_ADD:(.+?)\]/);
   const memoryNoteMatch = res.text.match(/\[MEMORY_NOTE:(.+?)\]/);
   const cleanReply = res.text
     .replace(/\[MATCH_DONE:[^\]]+\]/g, "")
+    .replace(/\[TODOIST_WORK:[^\]]+\]/g, "")
     .replace(/\[FANTASTICAL:.+?\]/g, "")
     .replace(/\[TODOIST_ADD:.+?\]/g, "")
     .replace(/\[MEMORY_NOTE:.+?\]/g, "")
@@ -555,12 +570,13 @@ export async function sendCommanderMessage(inputText, { config, tasks, state, li
     ok: true,
     statusCode: res.status,
     ms: res.ms,
-    summary: `回應完成 (${res.model}${matchedDone.length ? ` · 識別 ${matchedDone.length} 項完成任務` : ""})`,
+    summary: `回應完成 (${res.model}${matchedDone.length ? ` · 識別 ${matchedDone.length} 項完成任務` : ""}${todoistWorkItems.length ? ` · 提煉 ${todoistWorkItems.length} 項工作待辦` : ""})`,
   });
 
   return {
     reply: cleanReply,
     matchedDone,
+    todoistWorkItems,
     fantastical: fantasticalMatch ? fantasticalMatch[1].trim() : null,
     todoistAdd: todoistAddMatch ? todoistAddMatch[1].trim() : null,
     memoryNote: memoryNoteMatch ? memoryNoteMatch[1].trim() : null,

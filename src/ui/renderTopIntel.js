@@ -17,6 +17,10 @@ export function renderTopIntel({
   mufc,
   mufcLoading = false,
   mufcExpanded = false,
+  bridgeIntel = null,
+  bridgeLoading = false,
+  bridgeConfigured = false,
+  calendarExpanded = false,
 }) {
   if (!container || !calendar) return;
 
@@ -47,8 +51,8 @@ export function renderTopIntel({
         <span class="intel-cond">${escapeHtml(weather.condition)}</span>
         ${weather.humidity != null ? `<span class="intel-hum">${weather.humidity}%</span>` : ""}
       </div>
-      <button type="button" class="intel-refresh-btn" data-action="refresh-intel" aria-label="更新天氣與曼聯賽程" title="更新天氣與賽程">
-        ${icon("refresh", weatherLoading || mufcLoading ? "spin" : "")}
+      <button type="button" class="intel-refresh-btn" data-action="refresh-intel" aria-label="更新天氣、日曆與曼聯賽程" title="更新天氣、日曆與賽程">
+        ${icon("refresh", weatherLoading || mufcLoading || bridgeLoading ? "spin" : "")}
       </button>
     `;
   } else {
@@ -65,6 +69,90 @@ export function renderTopIntel({
     : weather?.forecast
       ? `<div class="intel-forecast-line">${escapeHtml(weather.forecast)}</div>`
       : "";
+
+  // Multi-Calendar Important Events Ticker (iCloud Personal/Friends/Family + Work Google Calendar)
+  let calEventsHtml = "";
+  const featuredEv = bridgeIntel?.liveEvent || bridgeIntel?.nextEvent || null;
+  const todayCount = bridgeIntel?.todayEvents?.length || 0;
+  const remainingToday = bridgeIntel?.todayRemaining?.length || 0;
+
+  if (bridgeLoading && !bridgeIntel) {
+    calEventsHtml = `
+      <div class="cal-strip">
+        <span class="cal-crest">${icon("calendar")}<span>行程</span></span>
+        <span class="mufc-text">正在同步多組 iCloud 與工作日曆...</span>
+      </div>`;
+  } else if (featuredEv || bridgeIntel?.events?.length) {
+    const ev = featuredEv || bridgeIntel.events[0];
+    const isUrgent = ev.isLive || (ev.diffDays === 0 && !ev.allDay && ev.minsUntil >= 0 && ev.minsUntil <= 90);
+    const timeLabel = ev.diffDays === 0 ? ev.startTime : `${ev.relativeLabel} ${ev.startTime}`;
+    const countChip =
+      remainingToday > 1
+        ? `<span class="cal-count-chip">今日餘 ${remainingToday} 項</span>`
+        : todayCount > 0 && remainingToday === 0
+          ? `<span class="cal-count-chip">今日已完結</span>`
+          : "";
+
+    const locPart = ev.location ? ` · @${ev.location}` : "";
+    const mainLine = `${timeLabel} · ${ev.title}${locPart}`;
+
+    const drawerRows = (bridgeIntel.events || [])
+      .slice(0, 10)
+      .map((item) => {
+        const dayPrefix = item.diffDays === 0 ? "今日" : item.relativeLabel;
+        return `
+          <div class="cal-event-row ${item.isPast ? "is-past" : ""} ${item.isLive ? "is-live" : ""}">
+            <span class="cal-row-time mono">${escapeHtml(`${dayPrefix} ${item.startTime}`)}</span>
+            <span class="cal-cat-pill ${item.tag?.colorClass || "cal-personal"}">${escapeHtml(item.tag?.label || item.calendar)}</span>
+            <span class="cal-row-title">${escapeHtml(item.title)}${item.location ? ` <small style="color:var(--text-tertiary);">@${escapeHtml(item.location)}</small>` : ""}</span>
+          </div>`;
+      })
+      .join("");
+
+    const drawerHtml = calendarExpanded
+      ? `
+        <div class="mufc-drawer">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div class="mufc-drawer-title">未來 3 日整合行程（iCloud ＋ 工作日曆）</div>
+            <button type="button" class="btn-micro" data-action="sync-bridge">${icon("refresh", bridgeLoading ? "spin" : "")}立即同步</button>
+          </div>
+          ${drawerRows || `<div style="font-size:11.5px; color:var(--text-tertiary);">未來 3 日暫無已登記行程。</div>`}
+        </div>`
+      : "";
+
+    calEventsHtml = `
+      <div class="cal-strip ${isUrgent ? "is-soon" : ""}">
+        <button type="button" class="mufc-toggle" data-action="toggle-calendar-drawer" aria-expanded="${calendarExpanded ? "true" : "false"}">
+          <div class="mufc-top-row">
+            <span class="cal-crest">${icon("calendar")}<span>行程</span></span>
+            <span class="mufc-tag ${ev.isLive ? "live" : isUrgent ? "soon" : ""}">${escapeHtml(ev.relativeLabel || "行程")}</span>
+            <span class="cal-cat-pill ${ev.tag?.colorClass || "cal-personal"}">${escapeHtml(ev.tag?.label || ev.calendar)}</span>
+            ${countChip}
+            <span class="chevron" style="margin-left:auto;">${icon("chevronDown")}</span>
+          </div>
+          <div class="mufc-match-line">${escapeHtml(mainLine)}</div>
+        </button>
+        ${drawerHtml}
+      </div>`;
+  } else if (bridgeConfigured) {
+    calEventsHtml = `
+      <div class="cal-strip">
+        <div class="mufc-top-row">
+          <span class="cal-crest">${icon("calendar")}<span>行程</span></span>
+          <span class="mufc-text" style="margin-left:0; flex:1;">今日及未來 3 日暫無已同步重要行程</span>
+          <button type="button" class="btn-micro" data-action="sync-bridge">${icon("refresh", bridgeLoading ? "spin" : "")}同步</button>
+        </div>
+      </div>`;
+  } else {
+    calEventsHtml = `
+      <div class="cal-strip is-setup">
+        <div class="mufc-top-row">
+          <span class="cal-crest">${icon("calendar")}<span>行程</span></span>
+          <span class="mufc-text" style="margin-left:0; flex:1;">整合多組 iCloud ＋ 工作日曆與星標郵件</span>
+          <button type="button" class="btn-micro" style="color:var(--gold-bright);" data-action="goto-bridge-setup">設定橋接</button>
+        </div>
+      </div>`;
+  }
 
   // Manchester United Matchday Ticker
   let mufcHtml = "";
@@ -144,6 +232,7 @@ export function renderTopIntel({
       </div>
       ${holidaySub ? `<div class="intel-holiday-sub">${escapeHtml(holidaySub)}</div>` : ""}
       ${weatherSubline}
+      ${calEventsHtml}
       ${mufcHtml}
     </div>
   `;

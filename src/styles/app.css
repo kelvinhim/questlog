@@ -659,11 +659,11 @@ select {
   gap: 8px;
 }
 
-/* 8-Bit Sub-tabs */
+/* 8-Bit Sub-tabs (5 tabs: Today / Work / Upcoming / Collections / Cleanup) */
 .subtabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
   margin-bottom: 14px;
 }
 
@@ -3768,6 +3768,231 @@ textarea,
   width: auto !important;
   padding: 5px 8px !important;
   font-size: 11.5px !important;
+}
+
+/* ==========================================
+   v12 Additions: Multi-Calendar Ticker & Dedicated Work Zone
+   ========================================== */
+.cal-strip {
+  margin-top: 9px;
+  padding: 8px 10px 8px 12px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  border-left: 4px solid var(--accent);
+}
+
+.cal-strip.is-soon {
+  box-shadow: 0 0 0 2px rgba(56, 217, 255, 0.72);
+  background: #0d1d24;
+}
+
+.cal-strip.is-setup {
+  border-left-color: var(--gold-bright);
+}
+
+.cal-crest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  padding: 2px 6px;
+  background: #144d63;
+  color: #dff8ff;
+}
+
+.cal-count-chip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.cal-cat-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 0;
+  white-space: nowrap;
+}
+
+.cal-cat-pill.cal-work {
+  background: rgba(56, 217, 255, 0.16);
+  color: #7ee8ff;
+  box-shadow: inset 0 0 0 1px rgba(56, 217, 255, 0.45);
+}
+
+.cal-cat-pill.cal-family {
+  background: rgba(56, 226, 150, 0.16);
+  color: #86f7a8;
+  box-shadow: inset 0 0 0 1px rgba(56, 226, 150, 0.45);
+}
+
+.cal-cat-pill.cal-friends {
+  background: rgba(255, 209, 82, 0.16);
+  color: var(--gold-bright);
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 82, 0.45);
+}
+
+.cal-cat-pill.cal-weekend {
+  background: rgba(186, 134, 255, 0.18);
+  color: #d6b6ff;
+  box-shadow: inset 0 0 0 1px rgba(186, 134, 255, 0.45);
+}
+
+.cal-cat-pill.cal-personal {
+  background: var(--bg-surface-3);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--px-border-mid);
+}
+
+.cal-event-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  padding: 5px 6px;
+  background: rgba(255, 255, 255, 0.025);
+  border-left: 2px solid var(--px-border-mid);
+}
+
+.cal-event-row.is-live {
+  border-left-color: #ff5e78;
+  background: rgba(255, 94, 120, 0.08);
+}
+
+.cal-event-row.is-past {
+  opacity: 0.55;
+}
+
+.cal-row-time {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-row-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  word-break: break-word;
+}
+
+/* Dedicated Work Zone Sub-tab & Starred Gmail Read-Only Panel */
+.work-quickbar {
+  padding: 10px;
+  margin-bottom: 12px;
+  background: var(--bg-surface-2);
+  box-shadow: var(--px-frame-cyan);
+}
+
+.work-quickbar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.work-quickbar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7ee8ff;
+}
+
+.work-quickbar-form {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.work-quickbar-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.work-today-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  background: #102029;
+  box-shadow: 0 0 0 2px rgba(56, 217, 255, 0.45);
+  font-size: 12px;
+  color: #c8f4ff;
+}
+
+.work-email-panel {
+  margin-top: 14px;
+  padding: 10px;
+  background: var(--bg-surface);
+  box-shadow: var(--px-frame-mid);
+}
+
+.work-email-card {
+  padding: 8px 10px;
+  margin-top: 8px;
+  background: var(--bg-inset);
+  border-left: 3px solid var(--gold-bright);
+}
+
+.work-email-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.work-email-subj {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.work-email-meta {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-top: 3px;
+}
+
+.work-email-snip {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 5px;
+  line-height: 1.4;
+}
+
+.meta-chip.work-tag {
+  background: rgba(56, 217, 255, 0.14);
+  color: #7ee8ff;
+}
+
+.bridge-step-box {
+  padding: 10px;
+  background: var(--bg-inset);
+  border-left: 3px solid var(--accent);
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 420px) {
+  .subtabs {
+    gap: 4px;
+  }
+  .subtab-btn {
+    font-size: 10px;
+    padding: 5px 2px;
+  }
 }
 
 
