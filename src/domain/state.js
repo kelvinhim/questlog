@@ -112,6 +112,7 @@ export const DEFAULT_STATE = {
   savedPlaces: createDefaultSavedPlaces(),
   bridgeCache: null,
   importedEmailIds: [],
+  processedTriggerIds: [],
   bodyProfile: structuredClone(DEFAULT_BODY_PROFILE),
   healthHistory: {},
   healthXpAwarded: {},
@@ -248,6 +249,9 @@ export function normalizeState(raw) {
         : null,
     importedEmailIds: Array.isArray(raw.importedEmailIds)
       ? raw.importedEmailIds.map((id) => String(id)).slice(-120)
+      : [],
+    processedTriggerIds: Array.isArray(raw.processedTriggerIds)
+      ? raw.processedTriggerIds.map((id) => String(id)).slice(-100)
       : [],
     bodyProfile: normalizeBodyProfile(raw.bodyProfile),
     healthHistory: normalizeHealthHistory(raw.healthHistory),
@@ -401,20 +405,165 @@ export function persistLocalState(state) {
   localStorage.setItem("ql_state", JSON.stringify(state));
 }
 
+export function hasAnyConfigSecrets(cfg = {}) {
+  return Boolean(
+    (cfg.todoist || "").trim() ||
+    (cfg.gemini || "").trim() ||
+    (cfg.bridgeUrl || "").trim() ||
+    (cfg.bridgeToken || "").trim() ||
+    (cfg.firebase || "").trim()
+  );
+}
+
+/**
+ * Non-destructive config merge between local and cloud configs:
+ * - Never wipes a valid key with an empty string!
+ * - If both sides have different non-empty values, prefers the side with newer updatedAt (defaulting to local).
+ */
+export function mergeConfigsNonDestructive(localCfg = {}, cloudCfg = {}) {
+  const local = { ...(localCfg || {}) };
+  const cloud = { ...(cloudCfg || {}) };
+  const localTs = Date.parse(local.updatedAt || "") || 0;
+  const cloudTs = Date.parse(cloud.updatedAt || "") || 0;
+  const cloudIsNewer = cloudTs > localTs;
+
+  const secretKeys = [
+    "firebase",
+    "todoist",
+    "gemini",
+    "geminiModel",
+    "bridgeUrl",
+    "bridgeToken",
+    "todoistProxyUrl",
+    "geminiProxyUrl",
+  ];
+  const merged = {
+    excludeSharedProjects: true,
+    excludedProjects: "EMTMENA, MENA, Team Setup Guide",
+    autoAiReview: true,
+    autoSyncStarredGmail: true,
+    autoCloudConfigSync: true,
+    ...cloud,
+    ...local,
+  };
+
+  for (const k of secretKeys) {
+    const lv = String(local[k] || "").trim();
+    const cv = String(cloud[k] || "").trim();
+    if (!lv && cv) {
+      merged[k] = cv;
+    } else if (lv && !cv) {
+      merged[k] = lv;
+    } else if (lv && cv) {
+      merged[k] = cloudIsNewer ? cv : lv;
+    }
+  }
+
+  // Track whether local was missing any secrets that cloud supplied
+  let restoredCount = 0;
+  let needsCloudPush = false;
+  for (const k of secretKeys) {
+    const lv = String(local[k] || "").trim();
+    const cv = String(cloud[k] || "").trim();
+    if (!lv && cv) restoredCount += 1;
+    if (lv && lv !== cv && !cloudIsNewer) needsCloudPush = true;
+  }
+
+  if (cloud.overdueGraceDays !== undefined && local.overdueGraceDays === undefined) {
+    merged.overdueGraceDays = cloud.overdueGraceDays;
+  }
+  merged.updatedAt = new Date(Math.max(localTs, cloudTs, Date.now())).toISOString();
+
+  return { merged, restoredCount, needsCloudPush };
+}
+
+const IDB_NAME = "questlog_backup_db";
+const IDB_STORE = "kv";
+
+function openConfigIdb() {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function saveConfigToIdb(config) {
+  const db = await openConfigIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(config, "ql_config");
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function loadConfigFromIdb() {
+  const db = await openConfigIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get("ql_config");
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export function requestPersistentStorage() {
+  try {
+    if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch {
+    // ignore unsupported environments
+  }
+}
+
 export function loadLocalConfig() {
   try {
     const cfg = JSON.parse(localStorage.getItem("ql_config") || "{}") || {};
     if (cfg.excludeSharedProjects === undefined) cfg.excludeSharedProjects = true;
     if (cfg.excludedProjects === undefined) cfg.excludedProjects = "EMTMENA, MENA, Team Setup Guide";
+    if (cfg.autoCloudConfigSync === undefined) cfg.autoCloudConfigSync = true;
     return cfg;
   } catch {
     return {
       excludeSharedProjects: true,
       excludedProjects: "EMTMENA, MENA, Team Setup Guide",
+      autoCloudConfigSync: true,
     };
   }
 }
 
 export function persistLocalConfig(config) {
-  localStorage.setItem("ql_config", JSON.stringify(config));
+  const stamped = {
+    ...config,
+    updatedAt: config?.updatedAt || new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem("ql_config", JSON.stringify(stamped));
+  } catch {
+    // ignore quota errors
+  }
+  saveConfigToIdb(stamped).catch(() => {});
 }

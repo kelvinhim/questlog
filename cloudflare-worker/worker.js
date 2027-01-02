@@ -377,7 +377,7 @@ export default {
         {
           ok: true,
           service: "questlog-bridge",
-          version: "v2-health",
+          version: "v3-triggers",
           hasKv: Boolean(env.QL_BRIDGE),
           hasToken: Boolean(env.BRIDGE_TOKEN),
           now: new Date().toISOString(),
@@ -496,12 +496,65 @@ export default {
       );
     }
 
-    // 5. Read Combined Feed for QuestLog Frontend (Calendars + Starred Gmail + 30-Day Apple Health Ledger)
+    // 5. Silent Background Trigger Queue (avoids iOS Shortcuts launching Safari!)
+    if (request.method === "POST" && path === "/trigger/queue") {
+      const body = await readBodyFlexible(request);
+      const action = String(body?.action || "").trim().toLowerCase();
+      const allowedActions = new Set(["ai_briefing", "gym_done", "dog_done", "custom"]);
+      if (!allowedActions.has(action)) {
+        return jsonResponse(
+          { ok: false, error: "Invalid trigger action. Expected: ai_briefing | gym_done | dog_done | custom" },
+          400,
+          cors
+        );
+      }
+
+      const nowMs = Date.now();
+      const title = String(body?.title || "").trim().slice(0, 80);
+      const stat = ["STR", "INT", "VIT", "CHA"].includes(body?.stat) ? body.stat : null;
+      const xp = toCleanNum(body?.xp, { min: 5, max: 120, decimals: 0 });
+      const existing = (await env.QL_BRIDGE.get("triggers:queue", "json")) || [];
+      const queue = Array.isArray(existing) ? existing.slice(-20) : [];
+
+      const duplicate = queue.find(
+        (t) => t.action === action && (t.title || "") === title && nowMs - (Date.parse(t.createdAt) || 0) < 60000
+      );
+      if (duplicate) {
+        return jsonResponse({ ok: true, deduped: true, queued: duplicate, pendingCount: queue.length }, 200, cors);
+      }
+
+      const item = {
+        id: `trg-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        action,
+        title,
+        stat,
+        xp,
+        createdAt: new Date(nowMs).toISOString(),
+        hkDate: getHKDateStr(new Date(nowMs)),
+      };
+      queue.push(item);
+      const trimmed = queue.slice(-20);
+      await env.QL_BRIDGE.put("triggers:queue", JSON.stringify(trimmed));
+      return jsonResponse({ ok: true, queued: item, pendingCount: trimmed.length }, 200, cors);
+    }
+
+    // 6. Acknowledge Processed Triggers from Home Screen PWA
+    if (request.method === "POST" && path === "/trigger/ack") {
+      const body = await readBodyFlexible(request);
+      const ids = new Set(Array.isArray(body?.ids) ? body.ids.map((x) => String(x)) : []);
+      const existing = (await env.QL_BRIDGE.get("triggers:queue", "json")) || [];
+      const remaining = Array.isArray(existing) ? existing.filter((t) => !ids.has(String(t?.id))) : [];
+      await env.QL_BRIDGE.put("triggers:queue", JSON.stringify(remaining));
+      return jsonResponse({ ok: true, acked: ids.size, remaining: remaining.length }, 200, cors);
+    }
+
+    // 7. Read Combined Feed for QuestLog Frontend (Calendars + Starred Gmail + 30-Day Health + Pending Triggers)
     if (request.method === "GET" && path === "/feed") {
-      const [icloudRaw, workRaw, healthRaw] = await Promise.all([
+      const [icloudRaw, workRaw, healthRaw, triggersRaw] = await Promise.all([
         env.QL_BRIDGE.get("cal:icloud", "json"),
         env.QL_BRIDGE.get("work:google", "json"),
         env.QL_BRIDGE.get("health:ledger", "json"),
+        env.QL_BRIDGE.get("triggers:queue", "json"),
       ]);
 
       const icloudEvents = Array.isArray(icloudRaw?.events) ? icloudRaw.events : [];
@@ -512,6 +565,7 @@ export default {
         .sort((a, b) => (a < b ? 1 : -1))
         .slice(0, 30)
         .map((date) => ({ ...healthDaysMap[date], date }));
+      const pendingTriggers = Array.isArray(triggersRaw) ? triggersRaw.slice(0, 20) : [];
 
       return jsonResponse(
         {
@@ -523,6 +577,7 @@ export default {
           events: [...icloudEvents, ...workEvents],
           starredEmails,
           healthLedger,
+          pendingTriggers,
         },
         200,
         cors

@@ -440,3 +440,67 @@ export async function loadVaultEnvelopeFromCloud() {
     throw new Error(`保險庫讀取失敗：${msg}`);
   }
 }
+
+/**
+ * Automatic UID-isolated Private Config Sync (`users/{uid}/questlog/config`).
+ * Protected by Firestore Rules (`request.auth != null && request.auth.uid == userId`),
+ * preventing iOS Safari/PWA localStorage eviction or Safari-vs-PWA isolation from losing API keys.
+ */
+export async function saveCloudConfig(configObj) {
+  const ref = getDocRef("config");
+  if (!ref) return false;
+  const t0 = performance.now();
+  try {
+    const payload = {
+      ...configObj,
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(ref, payload, { merge: true });
+    const ms = Math.round(performance.now() - t0);
+    recordDiag({
+      source: "Cloud Config · Save",
+      ok: true,
+      ms,
+      summary: "API 與橋接設定已自動備份至個人 Google 雲端",
+    });
+    return true;
+  } catch (err) {
+    const ms = Math.round(performance.now() - t0);
+    recordDiag({
+      source: "Cloud Config · Save",
+      ok: false,
+      ms,
+      summary: `雲端設定備份失敗：${err.code || err.message}`,
+    });
+    return false;
+  }
+}
+
+export async function loadCloudConfig() {
+  const ref = getDocRef("config");
+  if (!ref) return null;
+  const t0 = performance.now();
+  try {
+    const snap = await getDoc(ref);
+    const ms = Math.round(performance.now() - t0);
+    if (!snap.exists()) {
+      return null;
+    }
+    recordDiag({
+      source: "Cloud Config · Load",
+      ok: true,
+      ms,
+      summary: "已從個人 Google 雲端讀取備份設定",
+    });
+    return snap.data();
+  } catch (err) {
+    const ms = Math.round(performance.now() - t0);
+    recordDiag({
+      source: "Cloud Config · Load",
+      ok: false,
+      ms,
+      summary: `雲端設定讀取失敗：${err.code || err.message}`,
+    });
+    return null;
+  }
+}

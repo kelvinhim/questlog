@@ -11,6 +11,16 @@ import { buildDefaultBounties, DAILY_MICRO_XP_CAP } from "./domain/bountyBoard.j
 import { DEFAULT_OVERDUE_CLEANUP_DAYS, organizeQuests } from "./domain/classifier.js";
 import { buildDemoWorkspace } from "./domain/demoData.js";
 import {
+  calculateSleepDurationHours,
+  computeRecommendedWaterMl,
+  createDrinkEntry,
+  createEmptyHealthDay,
+  DRINK_TYPES,
+  evaluateHealthXpMilestones,
+  mergeHealthLedgerIntoHistory,
+  normalizeBodyProfile,
+} from "./domain/healthEngine.js";
+import {
   applyDungeonCombat,
   buyShopItem,
   computeHeroCombatStats,
@@ -23,15 +33,21 @@ import {
 import { buildTaskFingerprint } from "./domain/scoring.js";
 import {
   getNextLevelXp,
+  hasAnyConfigSecrets,
+  loadConfigFromIdb,
   loadLocalConfig,
   loadLocalState,
+  mergeConfigsNonDestructive,
   normalizeState,
   persistLocalConfig,
   persistLocalState,
+  requestPersistentStorage,
 } from "./domain/state.js";
 import { applySubstatReaction } from "./domain/substats.js";
 import { getDueScheduledSlot, markSlotCompleted } from "./services/aiScheduler.js";
 import {
+  ackBridgeTriggers,
+  buildAppleHealthShortcutPrompt,
   buildICloudCalendarShortcutPrompt,
   buildWorkAppsScriptCode,
   compileBridgeSnapshot,
@@ -62,8 +78,10 @@ import {
   getFirebaseStatus,
   hasDefaultFirebaseConfig,
   initFirebaseService,
+  loadCloudConfig,
   loadMainStateFromCloud,
   loadVaultEnvelopeFromCloud,
+  saveCloudConfig,
   saveMainStateToCloud,
   saveVaultEnvelopeToCloud,
   toggleGoogleAuth,
@@ -101,6 +119,7 @@ import { decodeSyncBundle, decryptSecrets, encodeSyncBundle, encryptSecrets } fr
 import { fetchHKWeather } from "./services/weather.js";
 import { icon } from "./ui/icons.js";
 import { renderBountyBoard, renderQuestLocationBar } from "./ui/renderBounties.js";
+import { renderDrinkSubmenuModal, renderHealthDashboardPage, renderHomeHealthCard } from "./ui/renderHealth.js";
 import { renderHud } from "./ui/renderHud.js";
 import {
   renderCategoryIconSelect,
@@ -158,6 +177,9 @@ const uiState = {
   filtersOpen: false,
   eveningFocus: false,
   activeRpgTab: "dungeon",
+  healthRangeDays: 7,
+  healthChartMetric: "sleep",
+  activeDrinkType: "water",
   backendUnlocked: false,
   bountyExpanded: null, // null = auto (open when today <= 3)
   mufcExpanded: false,
@@ -445,6 +467,97 @@ function applyTodayHealthXpIfAny() {
   return { totalXp: res.totalXp, totalGold: res.totalGold, count: res.awards.length, leveledUp };
 }
 
+async function processQueuedBridgeTriggers(pendingTriggers = []) {
+  if (!Array.isArray(pendingTriggers) || !pendingTriggers.length) return { count: 0, runBriefing: false };
+
+  const processedSet = new Set(state.processedTriggerIds || []);
+  const ackIds = [];
+  let rewardedCount = 0;
+  let shouldRunBriefing = false;
+
+  for (const trg of pendingTriggers) {
+    const id = String(trg?.id || "").trim();
+    if (!id) continue;
+    ackIds.push(id);
+    if (processedSet.has(id)) continue;
+    processedSet.add(id);
+
+    const action = String(trg.action || "").toLowerCase();
+    if (action === "gym_done") {
+      grantRewards({
+        xp: 65,
+        gold: 32,
+        stat: "STR",
+        staminaCost: 2,
+        statBoost: 2,
+        logText: "捷徑靜默回報：完成 Gym 訓練",
+        logKind: "habit",
+        logTitle: "完成 Gym 訓練",
+        substatEvent: { kind: "habit", title: "完成 Gym 訓練", stat: "STR" },
+        skipSave: true,
+      });
+      rewardedCount += 1;
+    } else if (action === "dog_done") {
+      grantRewards({
+        xp: 45,
+        gold: 22,
+        stat: "CHA",
+        staminaCost: 1,
+        statBoost: 2,
+        logText: "捷徑靜默回報：探完父母屋企隻狗散步",
+        logKind: "habit",
+        logTitle: "探狗散步",
+        substatEvent: { kind: "habit", title: "探狗散步", stat: "CHA" },
+        skipSave: true,
+      });
+      rewardedCount += 1;
+    } else if (action === "custom") {
+      const title = String(trg.title || "捷徑靜默打卡").slice(0, 80);
+      const stat = ["STR", "INT", "VIT", "CHA"].includes(trg.stat) ? trg.stat : "VIT";
+      const xp = Math.max(10, Math.min(120, Number(trg.xp) || 35));
+      grantRewards({
+        xp,
+        gold: Math.round(xp * 0.5),
+        stat,
+        staminaCost: 1,
+        statBoost: 2,
+        logText: `捷徑靜默回報：${title}`,
+        logKind: "habit",
+        logTitle: title,
+        substatEvent: { kind: "habit", title, stat },
+        skipSave: true,
+      });
+      rewardedCount += 1;
+    } else if (action === "ai_briefing") {
+      shouldRunBriefing = true;
+    }
+  }
+
+  state.processedTriggerIds = Array.from(processedSet).slice(-100);
+  if (rewardedCount > 0) {
+    await saveState();
+  } else if (ackIds.length > 0) {
+    persistLocalState(state);
+  }
+
+  if (ackIds.length > 0) {
+    await ackBridgeTriggers(config, ackIds);
+  }
+
+  if (rewardedCount > 0) {
+    showToast(`已自動結算 ${rewardedCount} 項 Apple 捷徑背景打卡獎勵！`, "gold");
+  }
+  if (shouldRunBriefing && hasGeminiConfigured() && !aiOverviewRunning) {
+    showToast("收到 Apple 捷徑排程訊號，正在於主畫面 Web App 執行 AI 戰況覆盤...", "gold");
+    await runAiOverview(
+      { id: "shortcut_briefing", runKey: getHKDateStr(), title: "Shortcut 靜默排程 AI 戰況覆盤" },
+      { switchToLog: true }
+    );
+  }
+
+  return { count: rewardedCount, runBriefing: shouldRunBriefing };
+}
+
 async function refreshBridgeSync({ force = false, notify = false } = {}) {
   if (!hasBridgeConfigured(config)) {
     if (notify) {
@@ -490,6 +603,7 @@ async function refreshBridgeSync({ force = false, notify = false } = {}) {
       }
 
       const imported = await syncStarredEmailsToTodoist(result.compiled.starredEmails || []);
+      const triggerRes = await processQueuedBridgeTriggers(result.compiled.pendingTriggers || []);
       if (healthXpRes.count > 0) {
         showToast(
           healthXpRes.leveledUp
@@ -497,7 +611,7 @@ async function refreshBridgeSync({ force = false, notify = false } = {}) {
             : `Apple Health 已同步 · 觸發 ${healthXpRes.count} 項健康獎勵 (+${healthXpRes.totalXp} XP)`,
           "gold"
         );
-      } else if (notify && imported === 0) {
+      } else if (notify && imported === 0 && triggerRes.count === 0 && !triggerRes.runBriefing) {
         const hCount = result.compiled.healthLedger?.length || 0;
         showToast(
           `橋接已同步：今日 ${result.compiled.todayEvents.length} 行程 · ${result.compiled.starredEmails.length} 星標 · ${hCount} 日健康`
@@ -767,7 +881,7 @@ function renderAll() {
   setIfIdle("memFocus", mp.recentFocus);
   renderMemoryInsightsList($("memInsightsList"), mp.learnedInsights || []);
   renderCategoryModalList($("categoryRulesList"), state.categoryRules || []);
-  renderShortcutsSetupCards($("shortcutsSetupList"), state.aiSchedule);
+  renderShortcutsSetupCards($("shortcutsSetupList"), state.aiSchedule, config);
 }
 
 function renderSavedPlacesPanel() {
@@ -2298,6 +2412,7 @@ function populateSettingsForm() {
   if ($("cfgOverdueGraceDays")) $("cfgOverdueGraceDays").value = String(getOverdueGraceDays());
   $("cfgAutoAi").checked = config.autoAiReview !== false;
   if ($("cfgAutoSyncGmail")) $("cfgAutoSyncGmail").checked = config.autoSyncStarredGmail !== false;
+  if ($("cfgAutoCloudConfigSync")) $("cfgAutoCloudConfigSync").checked = config.autoCloudConfigSync !== false;
   $("cfgExcludeShared").checked = config.excludeSharedProjects !== false;
   $("cfgExcludedProjects").value = config.excludedProjects ?? "EMTMENA, MENA, Team Setup Guide";
   if ($("cfgBridgeUrl")) $("cfgBridgeUrl").value = config.bridgeUrl || "";
@@ -2314,6 +2429,184 @@ function populateSettingsForm() {
   $("schedDailyTime").value = sched.dailyDebriefTime || "21:30";
   $("schedWeeklyEnabled").checked = sched.weeklyEnabled !== false;
   $("schedWeeklyTime").value = sched.weeklyTime || "20:30";
+
+  const bp = normalizeBodyProfile(state.bodyProfile);
+  if ($("cfgBodyAge")) $("cfgBodyAge").value = String(bp.age);
+  if ($("cfgBodyHeight")) $("cfgBodyHeight").value = String(bp.heightCm);
+  if ($("cfgBodyWeight")) $("cfgBodyWeight").value = String(bp.weightKg);
+  if ($("cfgBodyActivity")) $("cfgBodyActivity").value = bp.activityLevel;
+  if ($("cfgStepGoal")) $("cfgStepGoal").value = String(bp.dailyStepGoal);
+  if ($("cfgExerciseGoal")) $("cfgExerciseGoal").value = String(bp.dailyExerciseMinGoal);
+  if ($("cfgSleepGoal")) $("cfgSleepGoal").value = String(bp.dailySleepHoursGoal);
+  if ($("cfgWaterGoal")) $("cfgWaterGoal").value = String(bp.dailyWaterMlGoal);
+  if ($("cfgCaffeineCap")) $("cfgCaffeineCap").value = String(bp.maxCaffeineCups);
+  if ($("cfgHealthAutoXp")) $("cfgHealthAutoXp").checked = bp.healthAutoXp !== false;
+}
+
+async function syncConfigToCloudIfAllowed() {
+  const { user } = getFirebaseStatus();
+  if (!user || config.autoCloudConfigSync === false) return false;
+  if (!hasAnyConfigSecrets(config)) return false;
+  return saveCloudConfig(config);
+}
+
+// ==========================================
+// Apple Health, Drink Volume Submenu, Manual Sleep & Body Profile Handlers
+// ==========================================
+function ensureTodayHealthDay(dateKey = getHKDateStr()) {
+  if (!state.healthHistory || typeof state.healthHistory !== "object") {
+    state.healthHistory = {};
+  }
+  if (!state.healthHistory[dateKey]) {
+    state.healthHistory[dateKey] = createEmptyHealthDay(dateKey);
+  }
+  return state.healthHistory[dateKey];
+}
+
+function openDrinkModal(drinkType = "water") {
+  const validType = DRINK_TYPES[drinkType] ? drinkType : "water";
+  uiState.activeDrinkType = validType;
+  renderDrinkSubmenuModal({
+    titleEl: $("drinkModalTitle"),
+    subtitleEl: $("drinkModalSub"),
+    presetsEl: $("drinkPresetGrid"),
+    customInputEl: $("drinkCustomMl"),
+    drinkType: validType,
+  });
+  $("drinkModal")?.classList.add("open");
+}
+
+function closeDrinkModal() {
+  $("drinkModal")?.classList.remove("open");
+}
+
+async function handleLogDrink(drinkType, ml, presetDesc = "") {
+  const todayHK = getHKDateStr();
+  const day = ensureTodayHealthDay(todayHK);
+  if (!Array.isArray(day.drinks)) day.drinks = [];
+
+  const entry = createDrinkEntry({ type: drinkType, ml, presetDesc });
+  day.drinks.push(entry);
+  day.drinks = day.drinks.slice(-40);
+  day.updatedAt = new Date().toISOString();
+
+  const xpRes = applyTodayHealthXpIfAny();
+  closeDrinkModal();
+  await saveState();
+
+  const def = DRINK_TYPES[entry.type] || DRINK_TYPES.water;
+  const netStr = entry.netMl >= 0 ? `+${entry.netMl}ml 淨水` : `${entry.netMl}ml 淨水`;
+  if (xpRes.count > 0) {
+    showToast(
+      xpRes.leveledUp
+        ? `LEVEL UP! 記錄 ${def.shortLabel} ${entry.ml}ml 並達標 +${xpRes.totalXp} XP，晉升 LVL ${state.level}`
+        : `已記錄 ${def.shortLabel} ${entry.ml}ml (${netStr}) · 觸發健康達標 +${xpRes.totalXp} XP`,
+      "gold"
+    );
+  } else {
+    showToast(`已記錄 ${def.shortLabel} ${entry.ml}ml（${netStr}）`, entry.type === "alcohol" ? "err" : "ok");
+  }
+}
+
+async function handleUndoLastDrink() {
+  const todayHK = getHKDateStr();
+  const day = state.healthHistory?.[todayHK];
+  if (!day || !Array.isArray(day.drinks) || !day.drinks.length) {
+    showToast("今日未有飲品紀錄可撤銷");
+    return;
+  }
+  const removed = day.drinks.pop();
+  day.updatedAt = new Date().toISOString();
+  await saveState();
+  const def = DRINK_TYPES[removed?.type] || DRINK_TYPES.water;
+  showToast(`已撤銷上一筆：${def.shortLabel} ${removed?.ml || 0}ml`);
+}
+
+function updateSleepDurationPreview() {
+  const bed = $("sleepBedtime")?.value || "01:30";
+  const wake = $("sleepWaketime")?.value || "09:30";
+  const hrs = calculateSleepDurationHours(bed, wake);
+  const el = $("sleepDurationPreview");
+  if (el) {
+    el.textContent = hrs ? `預計睡眠時長：${hrs.toFixed(1)} 小時（${bed} → ${wake}）` : "請選擇有效的入睡與起床時間";
+  }
+}
+
+function openSleepModal() {
+  const todayHK = getHKDateStr();
+  const todayRec = state.healthHistory?.[todayHK] || null;
+  if ($("sleepLogDate")) $("sleepLogDate").value = todayHK;
+  if ($("sleepBedtime")) $("sleepBedtime").value = todayRec?.sleepStart && /^\d{2}:\d{2}$/.test(todayRec.sleepStart) ? todayRec.sleepStart : "01:30";
+  if ($("sleepWaketime")) $("sleepWaketime").value = todayRec?.sleepEnd && /^\d{2}:\d{2}$/.test(todayRec.sleepEnd) ? todayRec.sleepEnd : "09:30";
+  if ($("sleepQuality")) $("sleepQuality").value = todayRec?.sleepQuality || "ok";
+  updateSleepDurationPreview();
+  $("sleepModal")?.classList.add("open");
+}
+
+function closeSleepModal() {
+  $("sleepModal")?.classList.remove("open");
+}
+
+async function handleSaveManualSleep() {
+  const dateKey = ($("sleepLogDate")?.value || getHKDateStr()).trim();
+  const bed = ($("sleepBedtime")?.value || "").trim();
+  const wake = ($("sleepWaketime")?.value || "").trim();
+  const quality = $("sleepQuality")?.value || "ok";
+
+  const hrs = calculateSleepDurationHours(bed, wake);
+  if (!hrs) {
+    showToast("請選擇正確的入睡與起床時間", "err");
+    return;
+  }
+
+  const day = ensureTodayHealthDay(dateKey);
+  day.sleepHours = hrs;
+  day.sleepStart = bed;
+  day.sleepEnd = wake;
+  day.sleepSource = "manual";
+  day.sleepQuality = ["good", "ok", "poor"].includes(quality) ? quality : "ok";
+  day.updatedAt = new Date().toISOString();
+
+  if (dateKey === getHKDateStr()) {
+    state.dismissedSleepPromptDate = "";
+  }
+
+  const xpRes = dateKey === getHKDateStr() ? applyTodayHealthXpIfAny() : { count: 0, totalXp: 0, leveledUp: false };
+  closeSleepModal();
+  await saveState();
+
+  showToast(
+    xpRes.count > 0
+      ? `已補填 ${dateKey} 睡眠 ${hrs.toFixed(1)} 小時 · 睡眠達標 +${xpRes.totalXp} XP`
+      : `已記錄 ${dateKey} 睡眠 ${hrs.toFixed(1)} 小時（${bed}–${wake}）`,
+    "gold"
+  );
+}
+
+function handleAutoCalcWater() {
+  const weight = Number($("cfgBodyWeight")?.value) || 72;
+  const activity = $("cfgBodyActivity")?.value || "moderate";
+  const rec = computeRecommendedWaterMl(weight, activity);
+  if ($("cfgWaterGoal")) $("cfgWaterGoal").value = String(rec);
+  showToast(`按 ${weight}kg 建議每日淨補水：${rec} ml`, "gold");
+}
+
+async function handleSaveBodyProfile() {
+  state.bodyProfile = normalizeBodyProfile({
+    age: Number($("cfgBodyAge")?.value),
+    heightCm: Number($("cfgBodyHeight")?.value),
+    weightKg: Number($("cfgBodyWeight")?.value),
+    activityLevel: $("cfgBodyActivity")?.value,
+    dailyStepGoal: Number($("cfgStepGoal")?.value),
+    dailyExerciseMinGoal: Number($("cfgExerciseGoal")?.value),
+    dailySleepHoursGoal: Number($("cfgSleepGoal")?.value),
+    dailyWaterMlGoal: Number($("cfgWaterGoal")?.value),
+    maxCaffeineCups: Number($("cfgCaffeineCap")?.value),
+    healthAutoXp: $("cfgHealthAutoXp") ? $("cfgHealthAutoXp").checked : true,
+  });
+  populateSettingsForm();
+  await saveState();
+  showToast("身體基準設定與健康 XP 目標已儲存", "gold");
 }
 
 async function handleSaveGameplayPrefs() {
@@ -2322,7 +2615,9 @@ async function handleSaveGameplayPrefs() {
   if ($("cfgOverdueGraceDays")) {
     config.overdueGraceDays = Math.max(0, Math.min(60, Number($("cfgOverdueGraceDays").value) || DEFAULT_OVERDUE_CLEANUP_DAYS));
   }
+  config.updatedAt = new Date().toISOString();
   persistLocalConfig(config);
+  await syncConfigToCloudIfAllowed();
 
   const nextMax = Math.max(3, Math.min(12, Number($("cfgMaxStamina").value) || 6));
   if (nextMax !== state.maxStamina) {
@@ -2342,6 +2637,7 @@ async function handleSaveSettings() {
   config.geminiModel = $("cfgGeminiModel").value || DEFAULT_GEMINI_MODEL;
   config.autoAiReview = $("cfgAutoAi").checked;
   if ($("cfgAutoSyncGmail")) config.autoSyncStarredGmail = $("cfgAutoSyncGmail").checked;
+  if ($("cfgAutoCloudConfigSync")) config.autoCloudConfigSync = $("cfgAutoCloudConfigSync").checked;
   if ($("cfgOverdueGraceDays")) {
     config.overdueGraceDays = Math.max(0, Math.min(60, Number($("cfgOverdueGraceDays").value) || DEFAULT_OVERDUE_CLEANUP_DAYS));
   }
@@ -2351,6 +2647,7 @@ async function handleSaveSettings() {
   if ($("cfgBridgeToken")) config.bridgeToken = $("cfgBridgeToken").value.trim();
   config.todoistProxyUrl = $("cfgTodoistProxy").value.trim();
   config.geminiProxyUrl = $("cfgGeminiProxy").value.trim();
+  config.updatedAt = new Date().toISOString();
   persistLocalConfig(config);
 
   const nextMax = Math.max(3, Math.min(12, Number($("cfgMaxStamina").value) || 6));
@@ -2364,10 +2661,11 @@ async function handleSaveSettings() {
   uiState.backendUnlocked = false;
   clearErrorBanner();
   renderAll();
-  showToast("底層設定已儲存並重新鎖定，連線中...");
+  showToast("底層設定已儲存並重新鎖定，同步中...");
 
   try {
     await initFirebaseFlow();
+    await syncConfigToCloudIfAllowed();
   } catch (err) {
     showErrorBanner("Firebase 設定錯誤", err.message);
   }
@@ -2629,7 +2927,11 @@ async function initFirebaseFlow() {
     updateAuthUI();
     if (user) {
       try {
-        const res = await loadMainStateFromCloud();
+        const [res, cloudCfg] = await Promise.all([
+          loadMainStateFromCloud(),
+          loadCloudConfig(),
+        ]);
+
         if (res?.exists && res.data) {
           state = normalizeState(res.data);
           persistLocalState(state);
@@ -2639,11 +2941,37 @@ async function initFirebaseFlow() {
         } else {
           await saveMainStateToCloud(state);
         }
+
+        // Auto-restore or auto-backup private API & Bridge config under users/{uid}/questlog/config
+        let restoredFromCloud = false;
+        if (config.autoCloudConfigSync !== false) {
+          if (cloudCfg && hasAnyConfigSecrets(cloudCfg)) {
+            const { merged, restoredCount, needsCloudPush } = mergeConfigsNonDestructive(config, cloudCfg);
+            config = merged;
+            persistLocalConfig(config);
+            if (restoredCount > 0) {
+              restoredFromCloud = true;
+            }
+            if (needsCloudPush && hasAnyConfigSecrets(config)) {
+              saveCloudConfig(config).catch(() => {});
+            }
+          } else if (hasAnyConfigSecrets(config)) {
+            saveCloudConfig(config).catch(() => {});
+          }
+        }
+
         populateSettingsForm();
         renderAll();
 
-        // If this fresh PWA is missing Todoist/Gemini keys, check if an encrypted Cloud Vault exists
-        if (!hasTodoistConfigured() || !hasGeminiConfigured()) {
+        if (restoredFromCloud) {
+          $("cloudVaultPromptBanner")?.classList.remove("visible");
+          showToast("已從你嘅 Google 私人雲端自動還原全部 API 與橋接設定！", "gold");
+          await runTodoistSync({ notify: false, triggerAi: true });
+          if (hasBridgeConfigured(config)) {
+            await refreshBridgeSync({ force: true, notify: false });
+          }
+        } else if (!hasTodoistConfigured() || !hasGeminiConfigured()) {
+          // Fallback: check legacy passphrase-encrypted Cloud Vault
           try {
             const vaultEnv = await loadVaultEnvelopeFromCloud();
             if (vaultEnv?.ciphertext) {
@@ -3079,19 +3407,19 @@ function bindEvents() {
       openDayOneEntry(text);
     } else if (action === "copy-shortcut-prompt") {
       const tid = target.dataset.triggerId;
-      const spec = getShortcutTriggerSpecs(state.aiSchedule).find((s) => s.id === tid);
+      const spec = getShortcutTriggerSpecs(state.aiSchedule, config).find((s) => s.id === tid);
       if (!spec?.aiPrompt) return;
       try {
         await navigator.clipboard.writeText(spec.aiPrompt);
-        showToast("已複製完整 AI 捷徑指令！直接貼俾 Apple 捷徑 AI 即可", "gold");
+        showToast("已複製靜默背景 AI 捷徑指令（唔會再彈 Safari）！", "gold");
       } catch {
         showToast("未能自動複製，請長按指令方框手動複製", "err");
       }
     } else if (action === "copy-all-shortcut-prompts") {
-      const masterPrompt = getAllShortcutsMasterPrompt(state.aiSchedule);
+      const masterPrompt = getAllShortcutsMasterPrompt(state.aiSchedule, config);
       try {
         await navigator.clipboard.writeText(masterPrompt);
-        showToast("已複製全部 3 個自動化總指令！貼俾 Apple 捷徑 AI 一次搞掂", "gold");
+        showToast("已複製全部 3 個靜默背景自動化總指令（唔會再彈 Safari）！", "gold");
       } catch {
         showToast("未能自動複製，請檢查剪貼簿權限", "err");
       }
@@ -3562,10 +3890,33 @@ function mountStaticChromeIcons() {
     ).join("");
   }
   renderCategoryIconSelect($("newCatIcon"));
-  renderShortcutsSetupCards($("shortcutsSetupList"));
+  renderShortcutsSetupCards($("shortcutsSetupList"), state.aiSchedule, config);
 }
 
 async function bootstrap() {
+  requestPersistentStorage();
+
+  // On-device resilience: if localStorage was cleared by iOS WebKit, auto-recover from IndexedDB backup
+  if (!hasAnyConfigSecrets(config)) {
+    try {
+      const idbCfg = await loadConfigFromIdb();
+      if (idbCfg && hasAnyConfigSecrets(idbCfg)) {
+        config = { ...config, ...idbCfg };
+        persistLocalConfig(config);
+        recordDiag({
+          source: "Local Recovery",
+          ok: true,
+          summary: "已從本機 IndexedDB 備份自動還原 API 與橋接設定",
+        });
+      }
+    } catch {
+      // Non-blocking
+    }
+  } else {
+    // Ensure existing localStorage config is mirrored into IndexedDB backup
+    persistLocalConfig(config);
+  }
+
   mountStaticChromeIcons();
   bindEvents();
   bindPullToRefresh();
@@ -3630,10 +3981,17 @@ async function bootstrap() {
   await runTodoistSync({ notify: false, triggerAi: true });
 
   if (triggerBriefingFromDeepLink) {
-    await runAiOverview(
-      { id: "shortcut_briefing", runKey: getHKDateStr(), title: "Shortcut 定時 AI 戰況覆盤" },
-      { switchToLog: true }
-    );
+    if (hasGeminiConfigured()) {
+      await runAiOverview(
+        { id: "shortcut_briefing", runKey: getHKDateStr(), title: "Shortcut 定時 AI 戰況覆盤" },
+        { switchToLog: true }
+      );
+    } else {
+      showErrorBanner(
+        "偵測到 Safari 分頁獨立存檔",
+        "Apple 捷徑用「打開 URL」會彈出普通 Safari（同主畫面 Web App 資料分開）。請按右上角「登入」自動還原你嘅 Google 雲端設定，或去「系統 → Apple 捷徑」改用最新嘅「靜默背景入隊」捷徑（以後唔再彈 Safari）！"
+      );
+    }
   } else {
     await checkScheduledAiOverview();
   }

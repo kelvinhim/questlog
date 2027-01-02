@@ -16,81 +16,101 @@ export function buildFantasticalUrl(sentence) {
   return `x-fantastical3://parse?sentence=${encodeURIComponent(sentence)}&add=1`;
 }
 
-/**
- * Builds full absolute QuestLog Deep Link trigger specs + ready-to-paste Apple Shortcuts AI
- * natural-language setup prompts (covering both Shortcut actions AND Personal Automations).
- */
-export function getShortcutTriggerSpecs(aiSchedule = {}) {
-  const base =
-    typeof window !== "undefined" && window.location?.origin
-      ? `${window.location.origin}${window.location.pathname}`
-      : "https://kelvinhim.github.io/questlog/";
+import { normalizeBridgeUrl } from "./bridgeSync.js";
 
+/**
+ * Builds full QuestLog Shortcut trigger specs + ready-to-paste Apple Shortcuts AI
+ * natural-language setup prompts.
+ * Uses silent background POST /trigger/queue (NO Safari popup!) so triggers execute cleanly
+ * inside the iPhone Home Screen PWA instead of opening an isolated Safari tab.
+ */
+export function getShortcutTriggerSpecs(aiSchedule = {}, config = {}) {
+  const cleanBridge =
+    normalizeBridgeUrl(config?.bridgeUrl) || "https://questlog-bridge.YOUR-SUBDOMAIN.workers.dev";
+  const cleanToken = String(config?.bridgeToken || "").trim() || "YOUR_BRIDGE_TOKEN";
+  const queueEndpoint = `${cleanBridge}/trigger/queue`;
   const dailyTime = aiSchedule?.dailyDebriefTime || "21:30";
 
-  const gymUrl = `${base}?action=gym_done`;
-  const dogUrl = `${base}?action=dog_done`;
-  const briefingUrl = `${base}?action=ai_briefing`;
-  const customUrl = `${base}?action=custom&title=${encodeURIComponent("洗衫整理")}&stat=VIT&xp=35`;
+  const makeSilentPrompt = ({ name, bodyJson, notifyTitle, notifyBody, triggerDesc }) =>
+    [
+      `請幫我喺 Apple 捷徑建立一個名為「${name}」嘅靜默背景捷徑同個人自動化（重要：唔好用「打開 URL」，避免彈出 Safari 分頁）：`,
+      `1. 動作一「取得 URL 內容 (Get Contents of URL)」：`,
+      `   - URL：${queueEndpoint}`,
+      `   - 方法 (Method)：POST`,
+      `   - 標頭 (Headers)：`,
+      `     • Authorization = Bearer ${cleanToken}`,
+      `     • Content-Type = application/json`,
+      `   - 要求內文 (Request Body)：JSON，內容為 ${bodyJson}`,
+      `2. 動作二（可選提醒）「顯示通知 (Show Notification)」：標題「${notifyTitle}」，內文「${notifyBody}」（唔好打開 Safari，等我隨時從主畫面開 QuestLog Web App 就會自動執行！）。`,
+      `3. 個人自動化觸發條件：${triggerDesc}`,
+    ].join("\n");
 
   return [
     {
+      id: "ai_briefing",
+      title: `每晚 ${dailyTime} 靜默排程 AI 戰況覆盤（免開 Safari）`,
+      subtitle: `到點背景入隊＋發 iOS 通知；下次從主畫面開 QuestLog 即自動執行覆盤，絕唔彈 Safari！`,
+      url: queueEndpoint,
+      aiPrompt: makeSilentPrompt({
+        name: "QuestLog 每晚 AI 覆盤",
+        bodyJson: '{"action":"ai_briefing"}',
+        notifyTitle: "QuestLog 晚間 AI 覆盤已就緒",
+        notifyBody: "打開主畫面 QuestLog 即自動運行覆盤並整理記憶",
+        triggerDesc: `「特定時間 (Time of Day)」每日 ${dailyTime}（重複：每日），設為「立即執行 (Run Immediately)」，並執行「QuestLog 每晚 AI 覆盤」。`,
+      }),
+    },
+    {
       id: "gym_done",
-      title: "Gym / 體能訓練完成自動入數",
-      subtitle: "Apple Watch / Bevel 體能訓練結束後自動觸發（+65 XP · STR）",
-      url: gymUrl,
-      aiPrompt: [
-        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 體能打卡」嘅捷徑同個人自動化：`,
-        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開呢條連結：${gymUrl}`,
-        `2. 個人自動化觸發條件：當「體能訓練 (Apple Watch Workout)」結束時（任何體能訓練類型），設為「立即執行 (Run Immediately)」，並執行上面嘅「QuestLog 體能打卡」捷徑。`,
-      ].join("\n"),
+      title: "Gym / 體能訓練完成靜默入數（免開 Safari）",
+      subtitle: "Apple Watch 訓練結束後背景入隊（+65 XP · STR），開主畫面 QuestLog 自動領獎",
+      url: queueEndpoint,
+      aiPrompt: makeSilentPrompt({
+        name: "QuestLog 體能打卡",
+        bodyJson: '{"action":"gym_done"}',
+        notifyTitle: "QuestLog 體能打卡已記錄",
+        notifyBody: "+65 XP (STR) 已入隊，打開主畫面 QuestLog 自動結算",
+        triggerDesc: `當「體能訓練 (Apple Watch Workout)」結束時（任何體能訓練類型），設為「立即執行 (Run Immediately)」，並執行「QuestLog 體能打卡」。`,
+      }),
     },
     {
       id: "dog_done",
-      title: "返父母屋企探狗散步打卡",
-      subtitle: "抵達父母屋企自動化或一鍵捷徑（+45 XP · CHA）",
-      url: dogUrl,
-      aiPrompt: [
-        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 探狗打卡」嘅捷徑同個人自動化：`,
-        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開呢條連結：${dogUrl}`,
-        `2. 個人自動化觸發條件：當我「離開／抵達」父母屋企位置時（我可以再手動揀實際地址），觸發執行「QuestLog 探狗打卡」捷徑（亦方便我加落鎖定畫面或主畫面一按打卡）。`,
-      ].join("\n"),
-    },
-    {
-      id: "ai_briefing",
-      title: `每晚 ${dailyTime} 定時 Gemini AI 戰況覆盤`,
-      subtitle: `每日香港時間 ${dailyTime} 自動開啟 QuestLog 執行覆盤與記憶整理`,
-      url: briefingUrl,
-      aiPrompt: [
-        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 每晚 AI 覆盤」嘅捷徑同定時個人自動化：`,
-        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開呢條連結：${briefingUrl}`,
-        `2. 個人自動化觸發條件：「特定時間 (Time of Day)」每日 ${dailyTime}（重複：每日），設為「立即執行 (Run Immediately)」，並執行上面嘅「QuestLog 每晚 AI 覆盤」捷徑。`,
-      ].join("\n"),
+      title: "返父母屋企探狗散步靜默打卡（免開 Safari）",
+      subtitle: "離開／抵達父母屋企自動背景入數（+45 XP · CHA），鎖機都跑到",
+      url: queueEndpoint,
+      aiPrompt: makeSilentPrompt({
+        name: "QuestLog 探狗打卡",
+        bodyJson: '{"action":"dog_done"}',
+        notifyTitle: "QuestLog 探狗散步已記錄",
+        notifyBody: "+45 XP (CHA) 已入隊，打開主畫面 QuestLog 自動結算",
+        triggerDesc: `當我「離開／抵達」父母屋企位置時（我可以再手動揀實際地址），觸發執行「QuestLog 探狗打卡」。`,
+      }),
     },
     {
       id: "custom",
-      title: "自訂任務快捷入數範本",
-      subtitle: "一按記低日常習慣（可改 title / stat / xp 參數）",
-      url: customUrl,
-      aiPrompt: [
-        `請幫我喺 Apple 捷徑建立一個名為「QuestLog 快速打卡」嘅捷徑：`,
-        `1. 捷徑動作：使用「打開 URL (Open URLs)」打開：${customUrl}`,
-        `2. （可選進階）如果你想每次自訂項目，可以加入「詢問輸入」將文字套入 title 參數，再打開 URL。`,
-      ].join("\n"),
+      title: "自訂任務靜默快捷入數範本",
+      subtitle: "背景 POST 入隊自訂習慣（可改 title / stat / xp），唔會跳轉 Safari",
+      url: queueEndpoint,
+      aiPrompt: makeSilentPrompt({
+        name: "QuestLog 快速打卡",
+        bodyJson: '{"action":"custom","title":"洗衫整理","stat":"VIT","xp":35}',
+        notifyTitle: "QuestLog 快速打卡已入隊",
+        notifyBody: "打開主畫面 QuestLog 自動領取 XP",
+        triggerDesc: `加去控制中心或主畫面捷徑一鍵觸發（唔需打開 Safari）。`,
+      }),
     },
   ];
 }
 
 /** Combines the 3 core automations into one master prompt for Apple Shortcuts AI */
-export function getAllShortcutsMasterPrompt(aiSchedule = {}) {
-  const specs = getShortcutTriggerSpecs(aiSchedule).slice(0, 3);
+export function getAllShortcutsMasterPrompt(aiSchedule = {}, config = {}) {
+  const specs = getShortcutTriggerSpecs(aiSchedule, config).slice(0, 3);
   const body = specs
     .map(
       (s, i) =>
         `【自動化 ${i + 1}：${s.title}】\n${s.aiPrompt}`
     )
     .join("\n\n");
-  return `請用 Apple 捷徑（Shortcuts）一次過幫我建立以下 3 個 QuestLog 捷徑同對應嘅個人自動化設定：\n\n${body}`;
+  return `請用 Apple 捷徑（Shortcuts）一次過幫我建立以下 3 個 QuestLog 靜默背景捷徑同對應嘅個人自動化設定（全部用 Get Contents of URL POST，絕對唔好用 Open URLs 彈出 Safari）：\n\n${body}`;
 }
 
 export function processDeepLinkOnce(handlers) {

@@ -94,9 +94,9 @@ export function renderMemoryInsightsList(container, insights = []) {
     .join("");
 }
 
-export function renderShortcutsSetupCards(container, aiSchedule = {}) {
+export function renderShortcutsSetupCards(container, aiSchedule = {}, config = {}) {
   if (!container) return;
-  const specs = getShortcutTriggerSpecs(aiSchedule);
+  const specs = getShortcutTriggerSpecs(aiSchedule, config);
   container.innerHTML = specs
     .map(
       (s) => `

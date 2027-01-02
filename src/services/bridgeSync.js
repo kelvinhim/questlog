@@ -218,6 +218,7 @@ export function compileBridgeSnapshot(rawFeed, now = new Date()) {
     .slice(0, 25);
 
   const healthLedger = Array.isArray(rawFeed?.healthLedger) ? rawFeed.healthLedger.slice(0, 30) : [];
+  const pendingTriggers = Array.isArray(rawFeed?.pendingTriggers) ? rawFeed.pendingTriggers.slice(0, 20) : [];
 
   return {
     updatedAt: rawFeed?.updatedAt || new Date().toISOString(),
@@ -232,7 +233,40 @@ export function compileBridgeSnapshot(rawFeed, now = new Date()) {
     nextEvent,
     starredEmails,
     healthLedger,
+    pendingTriggers,
   };
+}
+
+/**
+ * Acknowledges processed silent background triggers so they are cleared from Cloudflare KV.
+ */
+export async function ackBridgeTriggers(config, ids = []) {
+  if (!hasBridgeConfigured(config) || !Array.isArray(ids) || !ids.length) return false;
+  const baseUrl = getCleanBridgeUrl(config);
+  const token = String(config.bridgeToken || "").trim();
+  try {
+    await apiRequest({
+      service: "Bridge Sync",
+      operation: "Ack Background Triggers",
+      url: `${baseUrl}/trigger/ack`,
+      options: {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      },
+      timeoutMs: 10000,
+    });
+    if (memorySnapshot && Array.isArray(memorySnapshot.pendingTriggers)) {
+      const idSet = new Set(ids.map((x) => String(x)));
+      memorySnapshot.pendingTriggers = memorySnapshot.pendingTriggers.filter((t) => !idSet.has(String(t?.id)));
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

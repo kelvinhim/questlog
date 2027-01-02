@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="ql-build" content="20270102-v19" />
+  <meta name="ql-build" content="20270102-v20" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、Apple Health 身體電量與飲水追蹤。" />
   <meta name="theme-color" content="#141a12" />
@@ -31,7 +31,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>QUESTLOG</h1>
-            <span id="appVersionBadge" class="version-pill">v19</span>
+            <span id="appVersionBadge" class="version-pill">v20</span>
           </div>
           <div id="topbarPageSub" class="brand-sub">今日總覽</div>
         </div>
@@ -741,9 +741,9 @@
             <button type="button" class="btn-micro" style="color:var(--gold-bright);" data-action="copy-all-shortcut-prompts">複製全部總指令</button>
           </div>
           <div class="shortcut-guide-box">
-            <strong>直接貼俾 Apple 捷徑 AI 自動起好捷徑＋自動化：</strong><br />
-            1. 撳下方<strong>「複製 AI 設定指令」</strong>（或右上角<strong>「複製全部總指令」</strong>）<br />
-            2. 撳<strong>「打開捷徑 App」</strong> → 直接貼上指令交俾 Apple Shortcuts AI 識別，自動幫你建立對應動作同自動化觸發（會自動代入你設定嘅覆盤時間與完整網址）！
+            <strong>全新「靜默背景入隊」模式（唔會再彈出 Safari 分頁！）：</strong><br />
+            • iOS 嘅「打開 URL」一定會強制彈出普通 Safari（同主畫面 Web App 資料分開）。依家全部捷徑已改用 <strong>Get Contents of URL（POST 到你私人 Cloudflare Worker）</strong> 靜默入隊＋發送 iOS 通知；下次從主畫面打開 QuestLog 就會自動結算 XP 或直接運行晚間 AI 覆盤！<br />
+            • 記得先喺「日曆與地點」更新並 Deploy 最新 Worker 程式碼（<code>v3-triggers</code>），再複製下方指令更新捷徑。
           </div>
           <div id="shortcutsSetupList"></div>
         </section>
