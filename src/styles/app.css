@@ -4365,6 +4365,540 @@ body {
   color: var(--gold-bright);
 }
 
+/* ==========================================
+   Offline -> Online Health Telemetry, Drink Submenu & Historical Dashboard (v19)
+   ========================================== */
+.health-home-panel {
+  box-shadow: var(--px-frame-gold);
+}
+
+.readiness-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  color: var(--r-color, var(--ok));
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--r-color, var(--ok));
+  margin-left: 6px;
+}
+
+.sleep-missing-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  margin-bottom: 10px;
+  background: rgba(255, 209, 82, 0.09);
+  border-left: 4px solid var(--gold-bright);
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 82, 0.25);
+}
+
+.sleep-missing-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sleep-missing-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--gold-bright);
+  font-size: 12.5px;
+}
+
+.sleep-missing-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.health-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.health-mini-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 9px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+  border: none;
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+}
+
+button.health-mini-tile {
+  cursor: pointer;
+}
+
+button.health-mini-tile:active {
+  transform: translateY(1px);
+}
+
+.health-mini-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.health-mini-top span:last-child {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.health-mini-bar {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.health-mini-bar > span {
+  display: block;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.health-mini-sub {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drink-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.drink-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.drink-cat-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border: none;
+  background: var(--bg-surface-2);
+  box-shadow:
+    0 0 0 2px var(--px-border-mid),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.drink-cat-btn:active {
+  transform: translateY(1px);
+}
+
+.drink-cat-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.drink-cat-water .drink-cat-top { color: #38d9ff; }
+.drink-cat-coffee .drink-cat-top { color: #e2a568; }
+.drink-cat-sugary .drink-cat-top { color: #ff9f43; }
+.drink-cat-alcohol .drink-cat-top { color: #ff5e78; }
+
+.drink-cat-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.health-insight-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 9px;
+  padding: 7px 9px;
+  background: var(--bg-inset);
+  border-left: 3px solid var(--accent);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.health-insight-inline .icon {
+  color: var(--gold-bright);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* Drink Volume Submenu Modal */
+.drink-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.drink-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 10px;
+  border: none;
+  background: var(--bg-inset);
+  box-shadow:
+    0 0 0 2px var(--px-border-mid),
+    inset 3px 0 0 var(--drink-accent, var(--accent));
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.drink-preset-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 0 0 2px var(--drink-accent, var(--accent));
+}
+
+.drink-preset-ml {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--drink-accent, var(--accent));
+}
+
+.drink-preset-desc {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.drink-preset-impact {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.drink-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 2px dashed var(--bg-surface-3);
+}
+
+.drink-custom-row input {
+  width: 96px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.drink-custom-unit {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.sleep-duration-preview {
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  background: rgba(167, 139, 250, 0.12);
+  border-left: 3px solid #a78bfa;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ddd6fe;
+}
+
+/* Full Health Dashboard inside Character -> 身體數據 */
+.health-sync-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-bottom: 10px;
+}
+
+.health-sync-meta strong {
+  color: var(--gold-bright);
+  font-family: var(--font-mono);
+}
+
+.health-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.health-metric-box {
+  padding: 8px 10px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 2px var(--px-border-mid);
+}
+
+.health-metric-label {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.health-metric-val {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 2px 0;
+}
+
+.health-metric-sub {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.health-workouts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.health-workout-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #38e296;
+  background: rgba(56, 226, 150, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(56, 226, 150, 0.35);
+}
+
+.health-insights-box {
+  padding: 9px 10px;
+  background: var(--bg-inset);
+  border-left: 3px solid var(--gold-bright);
+}
+
+.health-insights-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--gold-bright);
+  margin-bottom: 5px;
+}
+
+.health-insight-row {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin-bottom: 3px;
+}
+
+.hydration-progress-bar {
+  height: 12px;
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 2px var(--px-border-mid);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.hydration-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22b8cf, #38d9ff);
+  transition: width 0.25s ease;
+}
+
+.hydration-breakdown-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.hydration-breakdown-row strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.drink-log-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drink-log-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: var(--bg-inset);
+  box-shadow: 0 0 0 1px var(--px-border-mid);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.drink-log-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+}
+
+.drink-log-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.drink-log-net {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent);
+}
+
+/* 7-Day / 30-Day Historical Bar Chart */
+.health-range-switch {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.health-range-switch .btn-micro.active {
+  background: #21303a;
+  color: var(--gold-bright);
+  box-shadow: 0 0 0 2px var(--px-border-gold);
+}
+
+.health-chart-summary {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.health-chart-wrap {
+  position: relative;
+  padding: 14px 6px 4px;
+  background: var(--bg-inset);
+  box-shadow: inset 0 0 0 2px var(--px-border-mid);
+}
+
+.health-goal-line {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  border-top: 1px dashed rgba(255, 209, 82, 0.55);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.health-goal-line span {
+  position: absolute;
+  right: 2px;
+  top: -15px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--gold-bright);
+  background: var(--bg-inset);
+  padding: 0 3px;
+}
+
+.health-bars-grid {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 5px;
+  height: 150px;
+}
+
+.health-chart-wrap.is-30d .health-bars-grid {
+  gap: 2px;
+}
+
+.health-bar-col {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.health-bar-val {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.health-bar-track {
+  width: 100%;
+  max-width: 28px;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.health-bar-fill {
+  width: 100%;
+  min-height: 2px;
+  transition: height 0.25s ease;
+}
+
+.health-bar-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-tertiary);
+  height: 13px;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.health-bar-col.is-today .health-bar-label {
+  color: var(--gold-bright);
+  font-weight: 800;
+}
+
+.body-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
 
 
 

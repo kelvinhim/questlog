@@ -9,6 +9,7 @@
 
 import { createDefaultSavedPlaces, normalizeSavedPlaces } from "../services/fieldExplorer.js";
 import { daysSinceIsoHK, getHKDateStr } from "../utils/date.js";
+import { DEFAULT_BODY_PROFILE, normalizeBodyProfile, normalizeHealthHistory } from "./healthEngine.js";
 import { createInitialRpgWorld, normalizeRpgWorld } from "./rpgWorld.js";
 import { createInitialSubstats, normalizeSubstats } from "./substats.js";
 
@@ -97,7 +98,7 @@ export const DEFAULT_BOUNTY_STATE = {
 };
 
 export const DEFAULT_STATE = {
-  schemaVersion: 8,
+  schemaVersion: 9,
   level: 1,
   xp: 0,
   gold: 120,
@@ -111,6 +112,10 @@ export const DEFAULT_STATE = {
   savedPlaces: createDefaultSavedPlaces(),
   bridgeCache: null,
   importedEmailIds: [],
+  bodyProfile: structuredClone(DEFAULT_BODY_PROFILE),
+  healthHistory: {},
+  healthXpAwarded: {},
+  dismissedSleepPromptDate: "",
   rpgWorld: createInitialRpgWorld(),
   stats: {
     STR: {
@@ -205,10 +210,21 @@ export function normalizeState(raw) {
         .slice(0, 60)
     : [];
 
+  const rawHealthAwarded = raw.healthXpAwarded && typeof raw.healthXpAwarded === "object" ? raw.healthXpAwarded : {};
+  const trimmedHealthAwarded = {};
+  for (const dKey of Object.keys(rawHealthAwarded)
+    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k))
+    .sort((a, b) => (a < b ? 1 : -1))
+    .slice(0, 14)) {
+    if (Array.isArray(rawHealthAwarded[dKey])) {
+      trimmedHealthAwarded[dKey] = rawHealthAwarded[dKey].map((x) => String(x)).slice(0, 20);
+    }
+  }
+
   const merged = {
     ...base,
     ...raw,
-    schemaVersion: 8,
+    schemaVersion: 9,
     maxStamina: Math.max(3, Math.min(12, Number(raw.maxStamina) || 6)),
     dailyMicroXp: isSameMicroDay ? Math.max(0, Math.round(Number(raw.dailyMicroXp) || 0)) : 0,
     lastMicroXpDate: todayHK,
@@ -220,15 +236,23 @@ export function normalizeState(raw) {
             updatedAt: String(raw.bridgeCache.updatedAt || ""),
             icloudUpdatedAt: raw.bridgeCache.icloudUpdatedAt || null,
             workUpdatedAt: raw.bridgeCache.workUpdatedAt || null,
+            healthUpdatedAt: raw.bridgeCache.healthUpdatedAt || null,
             events: Array.isArray(raw.bridgeCache.events) ? raw.bridgeCache.events.slice(0, 80) : [],
             starredEmails: Array.isArray(raw.bridgeCache.starredEmails)
               ? raw.bridgeCache.starredEmails.slice(0, 25)
+              : [],
+            healthLedger: Array.isArray(raw.bridgeCache.healthLedger)
+              ? raw.bridgeCache.healthLedger.slice(0, 30)
               : [],
           }
         : null,
     importedEmailIds: Array.isArray(raw.importedEmailIds)
       ? raw.importedEmailIds.map((id) => String(id)).slice(-120)
       : [],
+    bodyProfile: normalizeBodyProfile(raw.bodyProfile),
+    healthHistory: normalizeHealthHistory(raw.healthHistory),
+    healthXpAwarded: trimmedHealthAwarded,
+    dismissedSleepPromptDate: String(raw.dismissedSleepPromptDate || ""),
     rpgWorld: normalizeRpgWorld(raw.rpgWorld),
     lastFieldZone:
       raw.lastFieldZone && typeof raw.lastFieldZone === "object" && raw.lastFieldZone.id

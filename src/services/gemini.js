@@ -7,6 +7,7 @@
  * 5. Guild Bounty Board AI Fresh / Serendipity Quest Generator
  */
 
+import { buildHealthPromptContext } from "../domain/healthEngine.js";
 import { compileMemoryContext, computeStatStatus } from "../domain/state.js";
 import { getHKDateStr, getHKDateTimeStr } from "../utils/date.js";
 import { buildCalendarPromptContext } from "./bridgeSync.js";
@@ -15,11 +16,12 @@ import { getHKCalendarContext } from "./hkCalendar.js";
 import { buildManUtdPromptContext } from "./manUtd.js";
 import { buildWeatherPromptContext } from "./weather.js";
 
-function buildLiveIntelContext(liveIntel = {}) {
+function buildLiveIntelContext(liveIntel = {}, state = null) {
   const cal = liveIntel.calendar || getHKCalendarContext();
   return [
     cal.promptContext,
     buildCalendarPromptContext(liveIntel.bridge),
+    state ? buildHealthPromptContext(state.healthHistory, state.bodyProfile) : "",
     buildWeatherPromptContext(liveIntel.weather),
     buildManUtdPromptContext(liveIntel.mufc),
   ]
@@ -239,7 +241,7 @@ export async function reviewTasksWithAI(tasks, { config, state, existingCategori
  */
 export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, config, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
-  const intelBlock = buildLiveIntelContext(liveIntel);
+  const intelBlock = buildLiveIntelContext(liveIntel, state);
   const logLines = todayLogs.length
     ? todayLogs.map((l) => `- [${l.time}] (${l.kind || "log"}${l.stat ? `/${l.stat}` : ""}) ${l.text}`).join("\n")
     : "（今日未有完成特定委託或輸入語音紀錄）";
@@ -282,7 +284,7 @@ export async function synthesizeDayOneWithAI({ state, todayLogs, todayStr, confi
  */
 export async function generateAiBounties({ state, collectionTasks = [], config, liveIntel, fieldZone = null }) {
   const memoryBlock = compileMemoryContext(state);
-  const intelBlock = buildLiveIntelContext(liveIntel);
+  const intelBlock = buildLiveIntelContext(liveIntel, state);
   const statLines = Object.entries(state.stats || {})
     .map(([k, s]) => {
       const info = computeStatStatus(s);
@@ -380,7 +382,7 @@ export async function generateAiBounties({ state, collectionTasks = [], config, 
 
 export async function runScheduledOverviewAndMemoryReview({ slot, state, organized, config, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
-  const intelBlock = buildLiveIntelContext(liveIntel);
+  const intelBlock = buildLiveIntelContext(liveIntel, state);
   const statLines = Object.entries(state.stats || {})
     .map(([k, s]) => {
       const info = computeStatStatus(s);
@@ -491,7 +493,7 @@ export async function runScheduledOverviewAndMemoryReview({ slot, state, organiz
 
 export async function sendCommanderMessage(inputText, { config, tasks, state, liveIntel }) {
   const memoryBlock = compileMemoryContext(state);
-  const intelBlock = buildLiveIntelContext(liveIntel);
+  const intelBlock = buildLiveIntelContext(liveIntel, state);
 
   // Include active task IDs so Gemini can recognize spoken updates matching pending tasks
   const activeTasks = (tasks || []).slice(0, 45);

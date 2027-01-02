@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="ql-build" content="20270102-v18" />
+  <meta name="ql-build" content="20270102-v19" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
-  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、動態副屬性與語音識別結算。" />
+  <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、Apple Health 身體電量與飲水追蹤。" />
   <meta name="theme-color" content="#141a12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -31,7 +31,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1>QUESTLOG</h1>
-            <span id="appVersionBadge" class="version-pill">v17</span>
+            <span id="appVersionBadge" class="version-pill">v19</span>
           </div>
           <div id="topbarPageSub" class="brand-sub">今日總覽</div>
         </div>
@@ -84,11 +84,11 @@
       <button type="button" class="btn btn-gold btn-sm" data-action="run-ai-overview">立即 AI 戰況覆盤</button>
     </section>
 
-    <!-- PAGE 1: HOME COCKPIT (Today Schedule, Weather, Workday/Holiday, Personal Status & Instant Gemini Commander) -->
+    <!-- PAGE 1: HOME COCKPIT (Today Schedule, Weather, Workday/Holiday, Personal Status, Health/Drinks & Instant Gemini Commander) -->
     <section id="page-home" class="page active" aria-label="今日總覽與指揮官">
       <div class="page-intro">
         <div class="page-intro-title">今日總覽</div>
-        <div class="page-intro-sub">天氣 · 行程 · 狀態 · 指揮官</div>
+        <div class="page-intro-sub">天氣 · 行程 · 身體補水 · 指揮官</div>
       </div>
       <!-- Top Live Tactical Intel Bar: HK Date / Weekday / Public Holidays / Weather / Nearest 2 Events / MUFC -->
       <section id="topIntelBar" aria-label="香港日曆、天氣、日程與曼聯情報"></section>
@@ -98,6 +98,9 @@
 
       <!-- Quick Jump Counters to Personal Today & Work Zone -->
       <section id="homeQuestOverview" class="home-quick-grid" aria-label="今日與工作快速入口"></section>
+
+      <!-- Today Body Readiness, Missing-Sleep Prompt & 4-Category Hydration Quick Bar -->
+      <section id="homeHealthCard" class="panel health-home-panel" aria-label="今日身體電量與飲品追蹤"></section>
 
       <!-- 8-Bit AI Commander Dialogue Box (Front & Center for instant voice/text capture!) -->
       <section id="commanderPanel" class="panel" style="box-shadow:var(--px-frame-cyan);" aria-label="AI 戰術指揮官">
@@ -164,21 +167,27 @@
       <div id="bountyBoardSlot"></div>
     </section>
 
-    <!-- PAGE 3: CHARACTER RPG WORLD, STREAK HEATMAP, STATS & SUB-ATTRIBUTES -->
+    <!-- PAGE 3: CHARACTER RPG WORLD, HEALTH DASHBOARD, STREAK HEATMAP, STATS & SUB-ATTRIBUTES -->
     <section id="page-stats" class="page" aria-label="角色屬性與冒險裝備">
       <div class="page-intro">
         <div class="page-intro-title">角色與冒險</div>
-        <div class="page-intro-sub">地下城 · 屬性打卡 · 香港圖鑑</div>
+        <div class="page-intro-sub">地下城 · 身體數據 · 屬性 · 圖鑑</div>
       </div>
-      <div class="page-seg-bar" role="tablist" aria-label="角色頁分區">
+      <div class="page-seg-bar cols-4" role="tablist" aria-label="角色頁分區">
         <button type="button" class="page-seg-btn active" data-action="switch-subpage" data-group="stats" data-subpage="rpg">地下城裝備</button>
-        <button type="button" class="page-seg-btn" data-action="switch-subpage" data-group="stats" data-subpage="attrs">屬性與打卡</button>
+        <button type="button" class="page-seg-btn" data-action="switch-subpage" data-group="stats" data-subpage="health">身體數據</button>
+        <button type="button" class="page-seg-btn" data-action="switch-subpage" data-group="stats" data-subpage="attrs">屬性打卡</button>
         <button type="button" class="page-seg-btn" data-action="switch-subpage" data-group="stats" data-subpage="codex">香港圖鑑</button>
       </div>
 
       <!-- Subpage 1: RPG Adventure World -->
       <div class="subpage-section active" data-subpage-group="stats" data-subpage="rpg">
         <div id="rpgWorldSlot"></div>
+      </div>
+
+      <!-- Subpage 2: Apple Health Telemetry, Hydration Log & 7d/30d Historical Dashboard -->
+      <div class="subpage-section" data-subpage-group="stats" data-subpage="health">
+        <div id="healthDashboardSlot"></div>
       </div>
 
       <!-- Subpage 2: Habits, Core Stats, Dynamic Traits & 14-Day Streak -->
@@ -481,26 +490,96 @@
 
       <!-- Subpage 2: Cloudflare Bridge Wizard, Saved Places & Gameplay Prefs -->
       <div class="subpage-section" data-subpage-group="settings" data-subpage="sync">
-        <!-- Free Cloudflare Worker Bridge Wizard (iCloud Multi-Calendars + Work Google Calendar + Starred Gmail Read-Only) -->
+        <!-- Free Cloudflare Worker Bridge Wizard (iCloud Multi-Calendars + Work Google Calendar + Starred Gmail + Apple Health) -->
         <section id="bridgeWizardPanel" class="panel" style="box-shadow:var(--px-frame-cyan);">
           <div class="panel-head">
-            <h2 class="panel-title">多日曆（iCloud ＋ 工作）與星標 Gmail 橋接精靈</h2>
+            <h2 class="panel-title">多日曆、星標郵件與 Apple Health 橋接精靈</h2>
             <span class="field-hint">免費 Cloudflare · 100% 唯讀</span>
           </div>
           <div class="bridge-step-box">
-            <strong>3 步零成本串連全部日曆與星標工作郵件（完全無覆 Email 權限）：</strong><br />
-            1. 去 Cloudflare Free Plan 建一個 Worker ＋ KV（名稱 <code>QL_BRIDGE</code>）同 Secret（名稱 <code>BRIDGE_TOKEN</code>），貼入下方 <strong>Worker 碼</strong> 並 Deploy。<br />
-            2. 喺「連線與密鑰」解鎖後台，填入你嘅 Worker 網址與 <code>BRIDGE_TOKEN</code> 並儲存（可一併鎖入雲端保險庫）。<br />
-            3. 複製下方自動填好參數嘅 <strong>工作 Google Apps Script（100% 唯讀）</strong> 同步工作日曆＋星標郵件，同埋 <strong>iCloud 多日曆 Apple 捷徑 AI 指令</strong> 同步你 iPhone 全部 iCloud 日曆！
+            <strong>一組免費 Worker 同時串連 iCloud 日曆＋工作日曆／星標 Gmail＋Apple Health：</strong><br />
+            1. 喺 Cloudflare Worker 貼入最新 <strong>Worker 程式碼（v2-health）</strong> 並按 Deploy（沿用原有 <code>QL_BRIDGE</code> 同 <code>BRIDGE_TOKEN</code> 即可）。<br />
+            2. 複製下方自動填好參數嘅 <strong>Apple Health 捷徑 AI 指令</strong>，貼俾 iPhone 捷徑 AI 建立（首次執行時由你批核 Apple Health 授權），支援不定時起身一鍵補追同步！
           </div>
           <div class="btn-row" style="margin-bottom:8px;">
             <button type="button" class="btn btn-secondary btn-sm" data-action="copy-worker-code">1. 複製 Worker 程式碼</button>
             <button type="button" class="btn btn-gold btn-sm" data-action="copy-work-gas">2. 複製工作 Apps Script (唯讀)</button>
           </div>
-          <div class="btn-row">
-            <button type="button" class="btn btn-primary btn-sm" data-action="copy-icloud-cal-prompt">3. 複製 iCloud 多日曆捷徑 AI 指令</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-action="sync-bridge">立即同步日曆與星標</button>
+          <div class="btn-row" style="margin-bottom:8px;">
+            <button type="button" class="btn btn-primary btn-sm" data-action="copy-icloud-cal-prompt">3. 複製 iCloud 多日曆捷徑</button>
+            <button type="button" class="btn btn-gold btn-sm" data-action="copy-apple-health-prompt">4. 複製 Apple Health 捷徑指令</button>
           </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="sync-bridge">立即同步日曆、星標與健康數據</button>
+          </div>
+        </section>
+
+        <!-- In-App Body Baseline Configuration & Personalized Health XP Calibration -->
+        <section id="bodyProfilePanel" class="panel" style="box-shadow:var(--px-frame-gold);">
+          <div class="panel-head">
+            <h2 class="panel-title">身體基準設定與健康 XP 校準</h2>
+            <span class="field-hint">僅存私人雲端 · 自動校準目標</span>
+          </div>
+          <p style="font-size:12px; color:var(--text-secondary); margin:0 0 10px;">
+            根據你嘅年齡、體重同日常活動量，動態校準每日步數、睡眠、淨補水目標同健康獎勵（健康自動 XP 每日上限 65 XP，避免洗分）。
+          </p>
+
+          <div class="body-profile-grid">
+            <div class="field">
+              <label class="field-label" for="cfgBodyAge"><span>年齡</span></label>
+              <input id="cfgBodyAge" type="number" min="16" max="90" value="30" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cfgBodyHeight"><span>身高 (cm)</span></label>
+              <input id="cfgBodyHeight" type="number" min="130" max="220" value="175" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cfgBodyWeight"><span>體重 (kg)</span></label>
+              <input id="cfgBodyWeight" type="number" min="35" max="180" step="0.5" value="72" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cfgBodyActivity"><span>活動水平</span></label>
+              <select id="cfgBodyActivity">
+                <option value="light">輕度（久坐為主）</option>
+                <option value="moderate" selected>中度（每週 2–4 次）</option>
+                <option value="active">高度（每週 5 次以上）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="body-profile-grid">
+            <div class="field">
+              <label class="field-label" for="cfgStepGoal"><span>每日步數目標</span></label>
+              <input id="cfgStepGoal" type="number" min="2000" max="30000" step="500" value="8000" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cfgExerciseGoal"><span>運動目標 (分)</span></label>
+              <input id="cfgExerciseGoal" type="number" min="10" max="180" step="5" value="30" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cfgSleepGoal"><span>睡眠目標 (小時)</span></label>
+              <input id="cfgSleepGoal" type="number" min="5" max="11" step="0.5" value="7.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cfgCaffeineCap"><span>咖啡上限 (杯)</span></label>
+              <input id="cfgCaffeineCap" type="number" min="1" max="6" value="2" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="cfgWaterGoal">
+              <span>每日淨補水目標 (ml)</span>
+              <button type="button" class="btn-micro" data-action="auto-calc-water">按體重自動建議</button>
+            </label>
+            <input id="cfgWaterGoal" type="number" min="1000" max="5000" step="50" value="2500" />
+          </div>
+
+          <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--text-secondary); margin-bottom:12px; cursor:pointer;">
+            <input id="cfgHealthAutoXp" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--ok);" />
+            <span>啟用 Apple Health / 補水達標自動發放健康 XP（每日上限 65 XP）</span>
+          </label>
+
+          <button type="button" class="btn btn-gold btn-sm" data-action="save-body-profile">儲存身體基準設定</button>
         </section>
 
         <!-- Personal Saved Places (Home / Parents / Office Geofence) -->
@@ -793,6 +872,63 @@
           <button type="button" class="btn btn-secondary btn-sm" data-action="download-export-sync">下載備份檔</button>
         </div>
         <textarea id="syncBundleOutput" readonly style="display:none; min-height:84px; font-family:var(--font-mono); font-size:10.5px;"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4-Category Drink Volume Submenu Modal -->
+  <div id="drinkModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="drinkModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="drinkModalTitle" class="modal-title">揀選飲品分量</h3>
+        <button id="drinkModalCloseBtn" type="button" class="btn-micro" data-action="close-drink-modal" aria-label="關閉"></button>
+      </div>
+      <p id="drinkModalSub" style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;"></p>
+      <div id="drinkPresetGrid" class="drink-preset-grid"></div>
+      <div class="drink-custom-row">
+        <input id="drinkCustomMl" type="number" min="20" max="2000" step="10" value="300" aria-label="自訂分量 ml" />
+        <span class="drink-custom-unit">ml</span>
+        <button type="button" class="btn btn-primary btn-sm" data-action="log-drink-custom">加入自訂分量</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Sleep Log Modal (for nights without Apple Watch or irregular wake times) -->
+  <div id="sleepModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sleepModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 id="sleepModalTitle" class="modal-title">手動補填睡眠紀錄</h3>
+        <button id="sleepModalCloseBtn" type="button" class="btn-micro" data-action="close-sleep-modal" aria-label="關閉"></button>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
+        忘記戴 Apple Watch 或作息不定時（例如朝早 10 點或下晝 5、6 點先起身）都可以直接填返，系統會按起床日自動計算睡眠時長同身體電量。
+      </p>
+      <div class="field">
+        <label class="field-label" for="sleepLogDate"><span>歸屬日期（起床日 · HKT）</span></label>
+        <input id="sleepLogDate" type="date" />
+      </div>
+      <div class="body-profile-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="field">
+          <label class="field-label" for="sleepBedtime"><span>入睡時間</span></label>
+          <input id="sleepBedtime" type="time" value="01:30" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="sleepWaketime"><span>起床時間</span></label>
+          <input id="sleepWaketime" type="time" value="09:30" />
+        </div>
+      </div>
+      <div id="sleepDurationPreview" class="sleep-duration-preview">預計睡眠時長：8.0 小時</div>
+      <div class="field">
+        <label class="field-label" for="sleepQuality"><span>主觀睡眠質素</span></label>
+        <select id="sleepQuality">
+          <option value="good">瞓得好足・精神飽滿</option>
+          <option value="ok" selected>正常・可以接受</option>
+          <option value="poor">淺眠／發夢／起身仲攰</option>
+        </select>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-gold" data-action="save-manual-sleep">儲存睡眠紀錄</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="close-sleep-modal">取消</button>
       </div>
     </div>
   </div>

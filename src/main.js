@@ -407,11 +407,49 @@ async function syncStarredEmailsToTodoist(starredEmails = []) {
   return createdCount;
 }
 
+function applyTodayHealthXpIfAny() {
+  const todayHK = getHKDateStr();
+  const todayRec = state.healthHistory?.[todayHK];
+  if (!todayRec) return { totalXp: 0, totalGold: 0, count: 0, leveledUp: false };
+
+  const res = evaluateHealthXpMilestones(
+    todayRec,
+    state.bodyProfile,
+    state.healthXpAwarded || {},
+    todayHK
+  );
+  if (!res.awards.length) return { totalXp: 0, totalGold: 0, count: 0, leveledUp: false };
+
+  if (!state.healthXpAwarded || typeof state.healthXpAwarded !== "object") {
+    state.healthXpAwarded = {};
+  }
+  state.healthXpAwarded[todayHK] = res.nextAwardedKeys;
+
+  let leveledUp = false;
+  for (const aw of res.awards) {
+    const r = grantRewards({
+      xp: aw.xp,
+      gold: aw.gold,
+      stat: aw.stat,
+      staminaCost: 0,
+      statBoost: 1,
+      logText: `健康達標：${aw.title} (+${aw.xp} XP)`,
+      logKind: "health_auto",
+      logTitle: aw.title,
+      attackBoss: false,
+      skipSave: true,
+    });
+    if (r.leveledUp) leveledUp = true;
+  }
+
+  return { totalXp: res.totalXp, totalGold: res.totalGold, count: res.awards.length, leveledUp };
+}
+
 async function refreshBridgeSync({ force = false, notify = false } = {}) {
   if (!hasBridgeConfigured(config)) {
     if (notify) {
       showToast("尚未設定 Cloudflare Worker 橋接網址與密鑰", "err");
-      switchTab("settings");
+      switchTab("settings", { subpage: "sync" });
       $("bridgeWizardPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
     return null;
@@ -425,21 +463,44 @@ async function refreshBridgeSync({ force = false, notify = false } = {}) {
     liveIntel.bridgeLoading = false;
     if (result?.compiled) {
       liveIntel.bridge = result.compiled;
+      let healthXpRes = { totalXp: 0, count: 0, leveledUp: false };
       if (result.raw) {
         state.bridgeCache = {
           updatedAt: result.raw.updatedAt || new Date().toISOString(),
           icloudUpdatedAt: result.raw.icloudUpdatedAt || null,
           workUpdatedAt: result.raw.workUpdatedAt || null,
+          healthUpdatedAt: result.raw.healthUpdatedAt || null,
           events: result.raw.events || [],
           starredEmails: result.raw.starredEmails || [],
+          healthLedger: Array.isArray(result.raw.healthLedger) ? result.raw.healthLedger.slice(0, 30) : [],
         };
-        persistLocalState(state);
       }
-      renderAll();
+      if (Array.isArray(result.compiled.healthLedger) && result.compiled.healthLedger.length) {
+        state.healthHistory = mergeHealthLedgerIntoHistory(
+          state.healthHistory || {},
+          result.compiled.healthLedger
+        );
+        healthXpRes = applyTodayHealthXpIfAny();
+      }
+      if (healthXpRes.count > 0) {
+        await saveState();
+      } else {
+        persistLocalState(state);
+        renderAll();
+      }
+
       const imported = await syncStarredEmailsToTodoist(result.compiled.starredEmails || []);
-      if (notify && imported === 0) {
+      if (healthXpRes.count > 0) {
         showToast(
-          `日曆與星標已同步：今日 ${result.compiled.todayEvents.length} 項行程 · ${result.compiled.starredEmails.length} 封星標郵件`
+          healthXpRes.leveledUp
+            ? `LEVEL UP! 健康達標 +${healthXpRes.totalXp} XP，晉升 LVL ${state.level}`
+            : `Apple Health 已同步 · 觸發 ${healthXpRes.count} 項健康獎勵 (+${healthXpRes.totalXp} XP)`,
+          "gold"
+        );
+      } else if (notify && imported === 0) {
+        const hCount = result.compiled.healthLedger?.length || 0;
+        showToast(
+          `橋接已同步：今日 ${result.compiled.todayEvents.length} 行程 · ${result.compiled.starredEmails.length} 星標 · ${hCount} 日健康`
         );
       }
     }
@@ -448,7 +509,7 @@ async function refreshBridgeSync({ force = false, notify = false } = {}) {
     liveIntel.bridgeLoading = false;
     renderTopIntelBar();
     if (notify) {
-      showErrorBanner("日曆／星標橋接同步失敗", err.message);
+      showErrorBanner("日曆／健康橋接同步失敗", err.message);
       showToast("橋接同步失敗，請查看診斷中心", "err");
     }
     return null;
@@ -510,6 +571,9 @@ function renderAll() {
   const todayCount = organized.buckets.today.length;
   const workCount = (organized.buckets.work || []).length;
   const overdueCount = organized.buckets.overdue.length;
+  const todayLogsCount = (state.logs || []).filter((l) => l.dateStr === todayHK).length;
+  const healthUpdatedAt =
+    liveIntel.bridge?.healthUpdatedAt || state.bridgeCache?.healthUpdatedAt || null;
 
   renderTopIntelBar();
   renderHud($("hudCard"), { state, user });
@@ -534,6 +598,13 @@ function renderAll() {
       </button>
     `;
   }
+  renderHomeHealthCard({
+    container: $("homeHealthCard"),
+    state,
+    todayLogsCount,
+    healthUpdatedAt,
+    bridgeConfigured: hasBridgeConfigured(config),
+  });
   renderScheduleBanner();
   renderQuestBoard({
     subtabsEl: $("questSubtabs"),
@@ -584,6 +655,14 @@ function renderAll() {
     container: $("rpgWorldSlot"),
     state,
     activeRpgTab: uiState.activeRpgTab,
+  });
+
+  renderHealthDashboardPage({
+    container: $("healthDashboardSlot"),
+    state,
+    uiState,
+    healthUpdatedAt,
+    bridgeConfigured: hasBridgeConfigured(config),
   });
 
   renderSavedPlacesPanel();
@@ -2648,6 +2727,9 @@ const GUARDED_SUBMIT_ACTIONS = new Set([
   "import-starred-email",
   "swipe-delete-task",
   "swipe-delay-task",
+  "log-drink-preset",
+  "log-drink-custom",
+  "save-manual-sleep",
 ]);
 
 function bindEvents() {
@@ -3293,6 +3375,67 @@ function bindEvents() {
       }
     } else if (action === "confirm-matched-tasks") {
       await handleConfirmMatchedTasks();
+    } else if (action === "goto-health-dashboard") {
+      switchTab("stats", { subpage: "health" });
+    } else if (action === "goto-body-profile") {
+      switchTab("settings", { subpage: "sync" });
+      setTimeout(() => {
+        $("bodyProfilePanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    } else if (action === "open-drink-modal") {
+      openDrinkModal(target.dataset.drinkType || "water");
+    } else if (action === "close-drink-modal") {
+      closeDrinkModal();
+    } else if (action === "log-drink-preset") {
+      await handleLogDrink(
+        target.dataset.drinkType || uiState.activeDrinkType || "water",
+        Number(target.dataset.ml) || 250,
+        target.dataset.desc || ""
+      );
+    } else if (action === "log-drink-custom") {
+      const ml = Number($("drinkCustomMl")?.value);
+      if (!Number.isFinite(ml) || ml < 20 || ml > 2000) {
+        showToast("請輸入 20–2000 ml 之間嘅分量", "err");
+        return;
+      }
+      await handleLogDrink(uiState.activeDrinkType || "water", ml, `自訂 ${ml}ml`);
+    } else if (action === "undo-last-drink") {
+      await handleUndoLastDrink();
+    } else if (action === "open-sleep-modal") {
+      openSleepModal();
+    } else if (action === "close-sleep-modal") {
+      closeSleepModal();
+    } else if (action === "save-manual-sleep") {
+      await handleSaveManualSleep();
+    } else if (action === "dismiss-sleep-prompt") {
+      state.dismissedSleepPromptDate = getHKDateStr();
+      await saveState();
+      showToast("今日暫不提醒補填睡眠，隨時可喺身體數據頁手動補填");
+    } else if (action === "set-health-range") {
+      uiState.healthRangeDays = Number(target.dataset.range) === 30 ? 30 : 7;
+      renderAll();
+    } else if (action === "set-health-metric") {
+      uiState.healthChartMetric = target.dataset.metric || "sleep";
+      renderAll();
+    } else if (action === "auto-calc-water") {
+      handleAutoCalcWater();
+    } else if (action === "save-body-profile") {
+      await handleSaveBodyProfile();
+    } else if (action === "copy-apple-health-prompt") {
+      const url = ($("cfgBridgeUrl")?.value || config.bridgeUrl || "").trim();
+      const tok = ($("cfgBridgeToken")?.value || config.bridgeToken || "").trim();
+      const prompt = buildAppleHealthShortcutPrompt(url, tok);
+      try {
+        await navigator.clipboard.writeText(prompt);
+        showToast(
+          url && tok
+            ? "已複製 Apple Health 捷徑 AI 指令（已自動代入網址與密鑰）！"
+            : "已複製 Apple Health 捷徑指令（先填好 Worker 網址再複製會自動代入）",
+          "gold"
+        );
+      } catch {
+        showToast("瀏覽器唔允許剪貼簿存取", "err");
+      }
     }
   });
 
@@ -3302,6 +3445,9 @@ function bindEvents() {
     if (clearBtn) clearBtn.style.display = uiState.searchQuery ? "grid" : "none";
     renderAll();
   });
+
+  $("sleepBedtime")?.addEventListener("input", updateSleepDurationPreview);
+  $("sleepWaketime")?.addEventListener("input", updateSleepDurationPreview);
 
   document.addEventListener("change", async (e) => {
     if (e.target && e.target.id === "manualZoneSelect") {
@@ -3348,6 +3494,14 @@ function bindEvents() {
     if (e.target === $("syncBundleModal")) closeSyncBundleModal();
   });
 
+  $("drinkModal")?.addEventListener("click", (e) => {
+    if (e.target === $("drinkModal")) closeDrinkModal();
+  });
+
+  $("sleepModal")?.addEventListener("click", (e) => {
+    if (e.target === $("sleepModal")) closeSleepModal();
+  });
+
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       refreshLiveIntel({ force: false, notify: false });
@@ -3392,6 +3546,8 @@ function mountStaticChromeIcons() {
   $("modalCloseBtn").innerHTML = icon("x");
   $("matchModalCloseBtn").innerHTML = icon("x");
   $("syncModalCloseBtn").innerHTML = icon("x");
+  if ($("drinkModalCloseBtn")) $("drinkModalCloseBtn").innerHTML = icon("x");
+  if ($("sleepModalCloseBtn")) $("sleepModalCloseBtn").innerHTML = icon("x");
 
   if ($("tabIconHome")) $("tabIconHome").innerHTML = icon("compass");
   $("tabIconToday").innerHTML = icon("sword");

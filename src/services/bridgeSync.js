@@ -217,10 +217,13 @@ export function compileBridgeSnapshot(rawFeed, now = new Date()) {
     }))
     .slice(0, 25);
 
+  const healthLedger = Array.isArray(rawFeed?.healthLedger) ? rawFeed.healthLedger.slice(0, 30) : [];
+
   return {
     updatedAt: rawFeed?.updatedAt || new Date().toISOString(),
     icloudUpdatedAt: rawFeed?.icloudUpdatedAt || null,
     workUpdatedAt: rawFeed?.workUpdatedAt || null,
+    healthUpdatedAt: rawFeed?.healthUpdatedAt || null,
     events: enriched,
     todayEvents,
     todayRemaining,
@@ -228,6 +231,7 @@ export function compileBridgeSnapshot(rawFeed, now = new Date()) {
     liveEvent,
     nextEvent,
     starredEmails,
+    healthLedger,
   };
 }
 
@@ -241,7 +245,7 @@ export async function fetchBridgeFeed(config, { force = false } = {}) {
   }
 
   if (!force && memorySnapshot && Date.now() - lastFetchAt < BRIDGE_CACHE_TTL_MS) {
-    return compileBridgeSnapshot(memorySnapshot);
+    return { raw: memorySnapshot, compiled: compileBridgeSnapshot(memorySnapshot) };
   }
 
   const baseUrl = getCleanBridgeUrl(config);
@@ -250,7 +254,7 @@ export async function fetchBridgeFeed(config, { force = false } = {}) {
   try {
     const res = await apiRequest({
       service: "Bridge Sync",
-      operation: "Fetch Calendars & Starred Gmail",
+      operation: "Fetch Calendars, Health & Starred Gmail",
       url: `${baseUrl}/feed`,
       options: {
         method: "GET",
@@ -273,14 +277,14 @@ export async function fetchBridgeFeed(config, { force = false } = {}) {
     setServiceHealth(
       "bridge",
       "ok",
-      `今日 ${compiled.todayEvents.length} 行程 · ${compiled.starredEmails.length} 星標郵件`
+      `今日 ${compiled.todayEvents.length} 行程 · ${compiled.starredEmails.length} 星標 · ${compiled.healthLedger.length} 日健康`
     );
     recordDiag({
       source: "Bridge · Sync",
       ok: true,
       statusCode: res.status,
       ms: res.ms,
-      summary: `已同步 ${compiled.events.length} 項日曆行程（今日 ${compiled.todayEvents.length}）與 ${compiled.starredEmails.length} 封星標工作郵件`,
+      summary: `已同步 ${compiled.events.length} 項行程、${compiled.starredEmails.length} 封星標郵件與 ${compiled.healthLedger.length} 日 Apple Health 數據`,
     });
 
     return { raw: res.data, compiled };
@@ -315,6 +319,7 @@ export async function testBridgeConnection(config) {
     todayCount: feedResult?.compiled?.todayEvents?.length || 0,
     totalCount: feedResult?.compiled?.events?.length || 0,
     emailCount: feedResult?.compiled?.starredEmails?.length || 0,
+    healthDaysCount: feedResult?.compiled?.healthLedger?.length || 0,
   };
 }
 
@@ -425,7 +430,7 @@ export function buildICloudCalendarShortcutPrompt(bridgeUrl = "", bridgeToken = 
   const cleanTok = String(bridgeToken || "").trim() || "YOUR_OWN_SECRET_BRIDGE_TOKEN";
   return [
     "請幫我喺 Apple 捷徑（Shortcuts）建立一個名為「QuestLog 同步 iCloud 日曆」嘅捷徑同定時個人自動化：",
-    "1. 動作一「尋找日曆行程 (Find Calendar Events)」：篩選「開始日期」喺未來 4 日內（由今日開始計 4 日），並且喺「日曆」篩選中揀選我所有要同步嘅 iCloud 日曆（Personal Weekday、Personal Weekend、朋友、屋企等），按開始日期由舊至新排序。",
+    "1. 動作一「尋找日曆行程 (Find Calendar Events)」：篩選「開始日期」喺未來 4 日內（由今日開始計 4 日），並且喺「日曆」篩選中揀選我所有要同步嘅 iCloud 日曆（Personal Weekday、Personal Weekend、朋友、屋企等；注意如果同時篩多過一個日曆，篩選條件頂部要揀「任何 (ANY)」而唔係「全部 (ALL)」），按開始日期由舊至新排序。",
     "2. 動作二「重複每一個項目 (Repeat with Each)」上述日曆行程：",
     "   - 喺重複區塊入面建立一個「文字 (Text)」動作，格式用三個豎線分隔：",
     "     `標題|||開始日期(ISO 8601)|||結束日期(ISO 8601)|||日曆名稱|||是否全天|||位置`",
@@ -439,5 +444,40 @@ export function buildICloudCalendarShortcutPrompt(bridgeUrl = "", bridgeToken = 
     "     • Content-Type = application/json",
     "   - 要求內文 (Request Body)：JSON，加入一個欄位 `eventsText`，值為上面「合併文字」嘅結果。",
     "5. 個人自動化設定：建立「特定時間 (Time of Day)」自動化（每日 08:45、13:00、18:30 各一次），設為「立即執行 (Run Immediately)」並執行「QuestLog 同步 iCloud 日曆」。",
+  ].join("\n");
+}
+
+/**
+ * Generates an Apple Shortcuts AI setup prompt pre-filled with the user's Worker URL & Token
+ * to sync Apple Health daily telemetry (supporting irregular wake times + checkpoint catch-up).
+ */
+export function buildAppleHealthShortcutPrompt(bridgeUrl = "", bridgeToken = "") {
+  const cleanUrl = normalizeBridgeUrl(bridgeUrl) || "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev";
+  const cleanTok = String(bridgeToken || "").trim() || "YOUR_OWN_SECRET_BRIDGE_TOKEN";
+  return [
+    "請幫我喺 iPhone Apple 捷徑（Shortcuts）建立一個名為「QuestLog 同步 Apple Health」嘅捷徑（首次執行時我會授權 Apple Health 唯讀權限），支援不定時起身＋手動一鍵補追同步：",
+    `1. （可選補追檢查）動作「取得 URL 內容 (Get Contents of URL)」：GET ${cleanUrl}/health/checkpoint，Header 加 \`Authorization: Bearer ${cleanTok}\`，可確認上次同步時間（亦可直接同步今日完整摘要，Worker 會按香港日期冪等合併唔會重複計分）。`,
+    "2. 讀取今日（開始日期 = 今日）嘅 Apple Health 樣本（Find Health Samples）：",
+    "   - `steps`：步數（Steps）→ 今日總和（Sum）",
+    "   - `exerciseMinutes`：運動時間（Apple Exercise Time，分鐘）→ 今日總和",
+    "   - `activeKcal`：活動能量（Active Energy，kcal）→ 今日總和",
+    "   - `standHours`：站立小時（Apple Stand Hour）→ 今日計數",
+    "   - `sleepHours`：睡眠分析（Sleep Analysis，過去 24 小時內結束於今日嘅「已入睡 / Asleep」總時數；直接傳小時或分鐘都可以，Worker 會自動換算）",
+    "   - `restingHr`：靜息心率（Resting Heart Rate，最近 1 筆，bpm）",
+    "   - `hrvMs`：心率變異度（Heart Rate Variability SDNN，最近 1 筆，ms）",
+    "   - `bodyWeightKg`：體重（Weight，最近 1 筆，kg）",
+    "   - `mindfulMinutes`：正念分鐘數（Mindful Minutes，今日總和，選填）",
+    "   - `vo2Max`：最大攝氧量（VO2 Max，最近 1 筆，選填）",
+    "   - `workoutsText`：今日「體能訓練 (Workouts)」每項以 `訓練類型|||時長分鐘|||卡路里|||開始時間` 換行合併（選填）",
+    "3. 動作「取得 URL 內容 (Get Contents of URL)」上傳至我私人嘅 Cloudflare Worker：",
+    `   - URL：${cleanUrl}/ingest/health`,
+    "   - 方法 (Method)：POST",
+    "   - 標頭 (Headers)：",
+    `     • Authorization = Bearer ${cleanTok}`,
+    "     • Content-Type = application/json",
+    "   - 要求內文 (Request Body)：JSON，包含欄位：`date`（今日 YYYY-MM-DD）、`steps`、`exerciseMinutes`、`activeKcal`、`standHours`、`sleepHours`、`restingHr`、`hrvMs`、`bodyWeightKg`、`mindfulMinutes`、`vo2Max`、`workoutsText`。",
+    "4. 觸發方式（配合不定時作息）：",
+    "   - 將此捷徑加去 iPhone 主畫面／控制中心，幾點起身都可以一撳即同步；",
+    "   - 再加兩個個人自動化（全部設為「立即執行」）：(a)「體能訓練結束時 (When Workout Ends)」自動跑一次；(b)「睡眠結束／起床時 (Waking Up)」或每日 22:30 晚間自動補齊一次。",
   ].join("\n");
 }
