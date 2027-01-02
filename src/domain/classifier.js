@@ -69,6 +69,8 @@ export function isWorkQuest(quest) {
   return false;
 }
 
+export const DEFAULT_OVERDUE_CLEANUP_DAYS = 7;
+
 export function organizeQuests({
   rawTasks = [],
   projectsMap = {},
@@ -76,7 +78,9 @@ export function organizeQuests({
   categoryRules = [],
   aiTaskCache = {},
   todayStr = getHKDateStr(),
+  overdueGraceDays = DEFAULT_OVERDUE_CLEANUP_DAYS,
 }) {
+  const graceLimit = Math.max(0, Math.min(60, Number(overdueGraceDays ?? DEFAULT_OVERDUE_CLEANUP_DAYS)));
   const byId = new Map();
   const childrenMap = new Map();
   for (const t of rawTasks) {
@@ -111,6 +115,7 @@ export function organizeQuests({
       _createdIso: createdIso,
       _ageDays: ageDays,
       _isStale: !dueDate && ageDays >= STALE_THRESHOLD_DAYS,
+      _isGraceOverdue: false,
     };
 
     const rpg = resolveTaskRPG(draft, aiTaskCache);
@@ -147,8 +152,16 @@ export function organizeQuests({
     );
 
     if (quest._diffDays !== null && quest._diffDays < 0) {
-      quest._bucket = "overdue";
-      buckets.overdue.push(quest);
+      const daysLate = Math.abs(quest._diffDays);
+      if (daysLate <= graceLimit) {
+        // Slightly overdue: keep inside Today (Catch-Up group) instead of banishing to Pending Delete!
+        quest._isGraceOverdue = true;
+        quest._bucket = "today";
+        buckets.today.push(quest);
+      } else {
+        quest._bucket = "overdue";
+        buckets.overdue.push(quest);
+      }
     } else if (quest._diffDays === 0) {
       quest._bucket = "today";
       buckets.today.push(quest);
@@ -175,7 +188,8 @@ export function organizeQuests({
     b._rpg.xp - a._rpg.xp;
 
   buckets.today.sort((a, b) => {
-    const typeScore = (q) => (q._rpg.questType === "main" ? 3 : q._rpg.questType === "daily" ? 2 : 1);
+    const typeScore = (q) =>
+      q._isGraceOverdue ? 2.5 : q._rpg.questType === "main" ? 3 : q._rpg.questType === "daily" ? 2 : 1;
     return typeScore(b) - typeScore(a) || sortByImportance(a, b);
   });
 
@@ -267,12 +281,14 @@ export function filterQuests(quests, { query = "", stat = "ALL", questType = "AL
 
 export function buildTodayGroups(quests) {
   const mains = [];
+  const catchups = [];
   const dailies = [];
   const fieldAndMicro = [];
   const sides = [];
 
   for (const q of quests) {
-    if (q._rpg.questType === "main") mains.push(q);
+    if (q._isGraceOverdue) catchups.push(q);
+    else if (q._rpg.questType === "main") mains.push(q);
     else if (q._rpg.questType === "daily") dailies.push(q);
     else if (q._rpg.isMicro || q._rpg.isFieldQuest) fieldAndMicro.push(q);
     else sides.push(q);
@@ -289,6 +305,19 @@ export function buildTodayGroups(quests) {
       defaultOpen: true,
       collapseLimit: 5,
       items: mains,
+    });
+  }
+
+  if (catchups.length) {
+    groups.push({
+      id: "today-catchup",
+      title: "近期未完 · Catch-Up",
+      subtitle: "稍為遲咗幾日（緩衝期內唔會入待刪，可完成或左滑 +1/+2日）",
+      icon: "clock",
+      variant: "arc",
+      defaultOpen: true,
+      collapseLimit: 6,
+      items: catchups,
     });
   }
 

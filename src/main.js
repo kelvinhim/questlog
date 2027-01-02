@@ -8,7 +8,7 @@
  */
 
 import { buildDefaultBounties, DAILY_MICRO_XP_CAP } from "./domain/bountyBoard.js";
-import { organizeQuests } from "./domain/classifier.js";
+import { DEFAULT_OVERDUE_CLEANUP_DAYS, organizeQuests } from "./domain/classifier.js";
 import { buildDemoWorkspace } from "./domain/demoData.js";
 import {
   applyDungeonCombat,
@@ -200,6 +200,11 @@ function setSyncChip(text, mode = "") {
   chip.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(text)}</span>`;
 }
 
+function getOverdueGraceDays() {
+  const n = Number(config.overdueGraceDays);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_OVERDUE_CLEANUP_DAYS;
+}
+
 function getOrganizedQuests() {
   return organizeQuests({
     rawTasks: workspace.tasks || [],
@@ -208,6 +213,7 @@ function getOrganizedQuests() {
     categoryRules: state.categoryRules || [],
     aiTaskCache: state.aiTaskCache || {},
     todayStr: getHKDateStr(),
+    overdueGraceDays: getOverdueGraceDays(),
   });
 }
 
@@ -541,6 +547,7 @@ function renderAll() {
     bridgeIntel: liveIntel.bridge,
     bridgeConfigured: hasBridgeConfigured(config),
     importedEmailIds: state.importedEmailIds || [],
+    overdueGraceDays: getOverdueGraceDays(),
   });
 
   renderQuestLocationBar({
@@ -2209,6 +2216,7 @@ function populateSettingsForm() {
   $("cfgGemini").value = config.gemini || "";
   $("cfgGeminiModel").value = config.geminiModel || DEFAULT_GEMINI_MODEL;
   $("cfgMaxStamina").value = String(state.maxStamina || 6);
+  if ($("cfgOverdueGraceDays")) $("cfgOverdueGraceDays").value = String(getOverdueGraceDays());
   $("cfgAutoAi").checked = config.autoAiReview !== false;
   if ($("cfgAutoSyncGmail")) $("cfgAutoSyncGmail").checked = config.autoSyncStarredGmail !== false;
   $("cfgExcludeShared").checked = config.excludeSharedProjects !== false;
@@ -2232,6 +2240,9 @@ function populateSettingsForm() {
 async function handleSaveGameplayPrefs() {
   config.autoAiReview = $("cfgAutoAi").checked;
   if ($("cfgAutoSyncGmail")) config.autoSyncStarredGmail = $("cfgAutoSyncGmail").checked;
+  if ($("cfgOverdueGraceDays")) {
+    config.overdueGraceDays = Math.max(0, Math.min(60, Number($("cfgOverdueGraceDays").value) || DEFAULT_OVERDUE_CLEANUP_DAYS));
+  }
   persistLocalConfig(config);
 
   const nextMax = Math.max(3, Math.min(12, Number($("cfgMaxStamina").value) || 6));
@@ -2252,6 +2263,9 @@ async function handleSaveSettings() {
   config.geminiModel = $("cfgGeminiModel").value || DEFAULT_GEMINI_MODEL;
   config.autoAiReview = $("cfgAutoAi").checked;
   if ($("cfgAutoSyncGmail")) config.autoSyncStarredGmail = $("cfgAutoSyncGmail").checked;
+  if ($("cfgOverdueGraceDays")) {
+    config.overdueGraceDays = Math.max(0, Math.min(60, Number($("cfgOverdueGraceDays").value) || DEFAULT_OVERDUE_CLEANUP_DAYS));
+  }
   config.excludeSharedProjects = $("cfgExcludeShared").checked;
   config.excludedProjects = $("cfgExcludedProjects").value.trim() || "EMTMENA, MENA, Team Setup Guide";
   if ($("cfgBridgeUrl")) config.bridgeUrl = $("cfgBridgeUrl").value.trim().replace(/\/+$/, "");

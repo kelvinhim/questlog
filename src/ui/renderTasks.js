@@ -45,6 +45,7 @@ function renderSubtasks(subtasks) {
 function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCard = false } = {}) {
   const rpg = quest._rpg;
   const isOverdue = quest._diffDays !== null && quest._diffDays < 0;
+  const isGraceCatchup = Boolean(quest._isGraceOverdue);
   const isToday = quest._diffDays === 0;
   const dueText = formatRelativeDue(quest._dueDate);
   const pendingDelete = uiState.confirmDeleteId === String(quest.id);
@@ -52,7 +53,7 @@ function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCa
   const cardClasses = [
     "quest-card",
     `type-${rpg.questType}`,
-    isOverdue ? "is-overdue" : "",
+    isGraceCatchup ? "is-catchup" : isOverdue ? "is-overdue" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -98,7 +99,7 @@ function renderQuestCard(quest, uiState, { showCleanupActions = false, isStaleCa
                 isStaleCard && quest._ageDays
                   ? `<span class="meta-chip overdue">${icon("clock")}存放約 ${Math.round(quest._ageDays / 30)} 個月</span>`
                   : quest._dueDate
-                    ? `<span class="meta-chip ${isOverdue ? "overdue" : isToday ? "today" : ""}">${icon("clock")}${escapeHtml(dueText)}</span>`
+                    ? `<span class="meta-chip ${isGraceCatchup ? "catchup" : isOverdue ? "overdue" : isToday ? "today" : ""}">${icon("clock")}${escapeHtml(dueText)}</span>`
                     : ""
               }
               ${
@@ -288,6 +289,7 @@ export function renderQuestBoard({
   bridgeIntel = null,
   bridgeConfigured = false,
   importedEmailIds = [],
+  overdueGraceDays = 7,
 }) {
   const { buckets } = organized;
   const workList = buckets.work || [];
@@ -404,14 +406,14 @@ export function renderQuestBoard({
 
     let html = `
       <div class="collections-toolbar">
-        <span class="collections-hint">所有過期或超過半年未動嘅項目都會留喺度等你手動確認刪除（需連按兩次確認，唔會誤刪）。</span>
+        <span class="collections-hint">只收集逾期超過 <strong>${overdueGraceDays} 日</strong> 或超過半年未動嘅項目（遲咗 1–${overdueGraceDays} 日內會留喺「今日作戰 · 近期未完」，唔會即刻扔嚟待刪）。</span>
       </div>`;
 
     if (overdueFiltered.length) {
       html += renderGroupSection(
         {
           id: "overdue-all",
-          title: "已過期任務（待手動確認）",
+          title: `長期過期任務（超過 ${overdueGraceDays} 日）`,
           subtitle: "可完成、移去今日，或確認移除",
           icon: "alert",
           variant: "overdue",

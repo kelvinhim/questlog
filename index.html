@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="ql-build" content="20261230-v17" />
+  <meta name="ql-build" content="20270102-v18" />
   <title>QuestLog · 8-Bit RPG Life OS</title>
   <meta name="description" content="QuestLog 個人 8-Bit RPG 生活管理系統：Todoist 個人任務分層、公會委託板、奇幻地下城隨機裝備、動態副屬性與語音識別結算。" />
   <meta name="theme-color" content="#141a12" />
@@ -526,6 +526,18 @@
               <span class="field-hint">預設 6（香港時間跨日回滿）</span>
             </label>
             <input id="cfgMaxStamina" type="number" min="3" max="12" value="6" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="cfgOverdueGraceDays">
+              <span>逾期緩衝期（幾多日後先移入「待刪清理」）</span>
+              <span class="field-hint">期內留喺今日「近期未完」</span>
+            </label>
+            <select id="cfgOverdueGraceDays">
+              <option value="3">逾期超過 3 日先入待刪</option>
+              <option value="7" selected>逾期超過 7 日先入待刪（推薦）</option>
+              <option value="14">逾期超過 14 日先入待刪</option>
+              <option value="30">逾期超過 30 日先入待刪</option>
+            </select>
           </div>
           <label style="display:flex; align-items:center; gap:9px; font-size:13px; color:var(--text-secondary); margin-bottom:10px; cursor:pointer;">
             <input id="cfgAutoAi" type="checkbox" checked style="width:18px; height:18px; accent-color:var(--accent);" />

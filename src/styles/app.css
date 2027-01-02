@@ -4356,6 +4356,15 @@ body {
   white-space: nowrap;
 }
 
+.quest-card.is-catchup::before {
+  background: var(--gold-bright);
+}
+
+.meta-chip.catchup {
+  background: rgba(255, 209, 82, 0.15);
+  color: var(--gold-bright);
+}
+
 
 
 
